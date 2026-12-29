@@ -3,7 +3,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Sprout, ShoppingBasket, Leaf, LogIn, LogOut, Plus, Search,
   MapPin, PackageCheck, Tractor, ArrowRight, Menu, X, BrainCircuit,
-  Users, Trash2, RefreshCw, ShieldCheck, UserRound, Store, ClipboardList
+  Users, Trash2, RefreshCw, ShieldCheck, UserRound, Store, ClipboardList,
+  Phone
 } from 'lucide-react';
 import { api, setSession, clearSession, getUser } from './api';
 
@@ -36,7 +37,6 @@ function App() {
   });
   const [suggestion, setSuggestion] = useState(null);
 
-  // Admin data
   const [adminSummary, setAdminSummary] = useState(null);
   const [adminUsers, setAdminUsers] = useState([]);
   const [adminLoading, setAdminLoading] = useState(false);
@@ -81,7 +81,6 @@ function App() {
     }
   }
 
-  // Load Admin Dashboard data
   async function loadAdmin() {
     if (!user || user.role !== 'admin') return;
 
@@ -225,7 +224,6 @@ function App() {
     }
   }
 
-  // Admin: Delete User
   async function deleteUser(id, name) {
     if (!window.confirm(`Are you sure you want to delete ${name}?`)) {
       return;
@@ -454,27 +452,44 @@ function App() {
                     </div>
 
                     {user?.role === 'buyer' ? (
-                      <div className="buy-row">
-                        <input
-                          type="number"
-                          min="1"
-                          max={l.quantity_kg}
-                          value={orderQty[l.id] || 1}
-                          onChange={e =>
-                            setOrderQty({
-                              ...orderQty,
-                              [l.id]: e.target.value
-                            })
-                          }
-                        />
-                        <button
-                          className="btn btn-dark"
-                          disabled={busy}
-                          onClick={() => placeOrder(l)}
-                        >
-                          Order
-                        </button>
-                      </div>
+                      <>
+                        <div className="seller-note">
+                          <span>Farmer: {l.farmer_name}</span>
+                          {l.farmer_phone ? (
+                            <a
+                              href={`tel:${l.farmer_phone}`}
+                              className="farmer-phone"
+                            >
+                              <Phone size={15} />
+                              Call Farmer: {l.farmer_phone}
+                            </a>
+                          ) : (
+                            <span>Phone number not provided</span>
+                          )}
+                        </div>
+
+                        <div className="buy-row">
+                          <input
+                            type="number"
+                            min="1"
+                            max={l.quantity_kg}
+                            value={orderQty[l.id] || 1}
+                            onChange={e =>
+                              setOrderQty({
+                                ...orderQty,
+                                [l.id]: e.target.value
+                              })
+                            }
+                          />
+                          <button
+                            className="btn btn-dark"
+                            disabled={busy}
+                            onClick={() => placeOrder(l)}
+                          >
+                            Order
+                          </button>
+                        </div>
+                      </>
                     ) : !user ? (
                       <button
                         className="btn btn-dark full"
