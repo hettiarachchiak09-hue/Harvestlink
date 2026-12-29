@@ -19,8 +19,10 @@ app.use(express.json({limit:'1mb'}));
 app.use('/api', rateLimit({windowMs:15*60*1000, max:300}));
 app.get('/api/health', async (_req,res) => {
   try { await pool.query('SELECT 1'); res.json({status:'ok',database:'connected'}); }
-  catch { res.status(503).json({status:'error',database:'unavailable'}); }
-});
+ catch (err) {
+  console.error('DB health check failed:', err);
+  res.status(503).json({status:'error',database:'unavailable'});
+} 
 app.use('/api/auth',authRoutes);
 app.use('/api/listings',listingRoutes);
 app.use('/api/orders',orderRoutes);
