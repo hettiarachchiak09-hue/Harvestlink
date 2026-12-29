@@ -1,17 +1,25 @@
+
 import { Router } from 'express';
 import pool from '../db.js';
 import { authenticate, allowRoles } from '../middleware/auth.js';
+
 const router = Router();
-router.get('/summary', authenticate, allowRoles('admin'), async (_req,res,next) => {
+
+// Admin Summary
+router.get('/summary', authenticate, allowRoles('admin'), async (_req, res, next) => {
   try {
     const [[users]] = await pool.query('SELECT COUNT(*) AS total_users FROM users');
     const [[farmers]] = await pool.query("SELECT COUNT(*) AS total_farmers FROM users WHERE role='farmer'");
     const [[buyers]] = await pool.query("SELECT COUNT(*) AS total_buyers FROM users WHERE role='buyer'");
     const [[listings]] = await pool.query('SELECT COUNT(*) AS total_listings FROM listings');
     const [[orders]] = await pool.query('SELECT COUNT(*) AS total_orders FROM orders');
-    res.json({...users,...farmers,...buyers,...listings,...orders});
-  } catch(e) { next(e); }
+
+    res.json({ ...users, ...farmers, ...buyers, ...listings, ...orders });
+  } catch (e) {
+    next(e);
+  }
 });
+
 // Admin User List
 router.get('/users', authenticate, allowRoles('admin'), async (_req, res, next) => {
   try {
@@ -26,9 +34,11 @@ router.get('/users', authenticate, allowRoles('admin'), async (_req, res, next) 
     next(e);
   }
 });
-// Admin Delete User
+
+// Admin Force Delete User
 router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, next) => {
-  const connection = await pool.getConnection();
+  let connection;
+  let transactionStarted = false;
 
   try {
     const userId = Number(req.params.id);
@@ -37,7 +47,9 @@ router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, 
       return res.status(400).json({ message: 'Invalid user ID.' });
     }
 
+    connection = await pool.getConnection();
     await connection.beginTransaction();
+    transactionStarted = true;
 
     const [found] = await connection.query(
       'SELECT id, role FROM users WHERE id = ?',
@@ -46,40 +58,58 @@ router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, 
 
     if (!found.length) {
       await connection.rollback();
+      transactionStarted = false;
       return res.status(404).json({ message: 'User not found.' });
     }
 
     if (found[0].role === 'admin') {
       await connection.rollback();
-      return res.status(403).json({ message: 'Admin accounts cannot be deleted here.' });
-    }
-
-    const [listings] = await connection.query(
-      'SELECT COUNT(*) AS total FROM listings WHERE farmer_id = ?',
-      [userId]
-    );
-
-    const [orders] = await connection.query(
-      'SELECT COUNT(*) AS total FROM orders WHERE buyer_id = ? OR farmer_id = ?',
-      [userId, userId]
-    );
-
-    if (Number(listings[0].total) > 0 || Number(orders[0].total) > 0) {
-      await connection.rollback();
-      return res.status(409).json({
-        message: 'Cannot delete this user because they have listings or orders.'
+      transactionStarted = false;
+      return res.status(403).json({
+        message: 'Admin accounts cannot be deleted here.'
       });
     }
 
-    await connection.query('DELETE FROM users WHERE id = ?', [userId]);
-    await connection.commit();
+    // Delete all related orders first
+    await connection.query(
+      `DELETE FROM orders
+       WHERE buyer_id = ?
+          OR farmer_id = ?
+          OR listing_id IN (
+            SELECT id FROM listings WHERE farmer_id = ?
+          )`,
+      [userId, userId, userId]
+    );
 
-    res.json({ message: 'User deleted successfully.' });
+    // Delete farmer listings
+    await connection.query(
+      'DELETE FROM listings WHERE farmer_id = ?',
+      [userId]
+    );
+
+    // Delete user account
+    await connection.query(
+      'DELETE FROM users WHERE id = ?',
+      [userId]
+    );
+
+    await connection.commit();
+    transactionStarted = false;
+
+    res.json({
+      message: 'User account and related listings and orders deleted successfully.'
+    });
+
   } catch (e) {
-    await connection.rollback();
+    if (connection && transactionStarted) {
+      await connection.rollback();
+    }
     next(e);
   } finally {
-    connection.release();
+    if (connection) {
+      connection.release();
+    }
   }
 });
+
 export default router;
