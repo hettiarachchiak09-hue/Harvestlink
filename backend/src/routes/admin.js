@@ -25,11 +25,40 @@ router.get('/users', authenticate, allowRoles('admin'), async (_req, res, next) 
   try {
     const [users] = await pool.query(
       `SELECT id, name, email, phone, role, location, created_at
-       FROM users
-       ORDER BY created_at DESC`
+       FROM users ORDER BY created_at DESC`
     );
 
     res.json({ users });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Admin All Orders
+router.get('/orders', authenticate, allowRoles('admin'), async (_req, res, next) => {
+  try {
+    const [orders] = await pool.query(
+      `SELECT
+        o.id,
+        o.quantity_kg,
+        o.unit_price,
+        o.total_price,
+        o.status,
+        o.created_at,
+        l.title AS listing_title,
+        l.crop,
+        b.name AS buyer_name,
+        b.phone AS buyer_phone,
+        f.name AS farmer_name,
+        f.phone AS farmer_phone
+       FROM orders o
+       LEFT JOIN listings l ON l.id = o.listing_id
+       LEFT JOIN users b ON b.id = o.buyer_id
+       LEFT JOIN users f ON f.id = o.farmer_id
+       ORDER BY o.created_at DESC`
+    );
+
+    res.json({ orders });
   } catch (e) {
     next(e);
   }
@@ -70,7 +99,6 @@ router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, 
       });
     }
 
-    // Delete all related orders first
     await connection.query(
       `DELETE FROM orders
        WHERE buyer_id = ?
@@ -81,13 +109,11 @@ router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, 
       [userId, userId, userId]
     );
 
-    // Delete farmer listings
     await connection.query(
       'DELETE FROM listings WHERE farmer_id = ?',
       [userId]
     );
 
-    // Delete user account
     await connection.query(
       'DELETE FROM users WHERE id = ?',
       [userId]
