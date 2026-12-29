@@ -4,7 +4,7 @@ import {
   Sprout, ShoppingBasket, Leaf, LogIn, LogOut, Plus, Search,
   MapPin, PackageCheck, Tractor, ArrowRight, Menu, X, BrainCircuit,
   Users, Trash2, RefreshCw, ShieldCheck, UserRound, Store, ClipboardList,
-  Phone
+  Phone, MessageCircle, Wallet
 } from 'lucide-react';
 import { api, setSession, clearSession, getUser } from './api';
 
@@ -103,7 +103,6 @@ function App() {
     }
   }
 
-  // Load all orders only for Admin Orders page
   async function loadAdminOrders() {
     if (!user || user.role !== 'admin') return;
 
@@ -116,6 +115,110 @@ function App() {
       flash(e.message);
     } finally {
       setAdminOrdersLoading(false);
+    }
+  }
+
+  // WhatsApp phone number formatting
+  function whatsappNumber(phone) {
+    let number = String(phone || '').replace(/\D/g, '');
+
+    if (number.startsWith('0')) {
+      number = '94' + number.slice(1);
+    }
+
+    return number;
+  }
+
+  // Open WhatsApp with a prepared message
+  function sendWhatsApp(phone, message) {
+    const number = whatsappNumber(phone);
+
+    if (!number || number.length < 10) {
+      flash('Valid phone number is not available.');
+      return;
+    }
+
+    window.open(
+      `https://wa.me/${number}?text=${encodeURIComponent(message)}`,
+      '_blank'
+    );
+  }
+
+  // Buyer maintenance fee message
+  function messageBuyer(o) {
+    const fee = Number(o.total_price || 0) * 0.05;
+
+    const message =
+      `HARVESTLINK - Order #${o.id}\n\n` +
+      `Hello ${o.buyer_name},\n\n` +
+      `Your order details:\n` +
+      `Crop: ${o.crop || o.listing_title}\n` +
+      `Quantity: ${o.quantity_kg} kg\n` +
+      `Order value: ${money(o.total_price)}\n` +
+      `App Maintenance Fee (5%): ${money(fee)}\n\n` +
+      `Please transfer this App Maintenance Fee separately to the HARVESTLINK Admin account.\n` +
+      `Please contact Admin for bank account details.\n\n` +
+      `Thank you for using HARVESTLINK!`;
+
+    sendWhatsApp(o.buyer_phone, message);
+  }
+
+  // Farmer maintenance fee message
+  function messageFarmer(o) {
+    const fee = Number(o.total_price || 0) * 0.05;
+
+    const message =
+      `HARVESTLINK - Order #${o.id}\n\n` +
+      `Hello ${o.farmer_name},\n\n` +
+      `New order details:\n` +
+      `Crop: ${o.crop || o.listing_title}\n` +
+      `Buyer: ${o.buyer_name}\n` +
+      `Quantity: ${o.quantity_kg} kg\n` +
+      `Order value: ${money(o.total_price)}\n` +
+      `App Maintenance Fee (5%): ${money(fee)}\n\n` +
+      `Please collect the order payment from the Buyer.\n` +
+      `Please transfer your App Maintenance Fee separately to the HARVESTLINK Admin account.\n` +
+      `Contact Admin for bank account details.\n\n` +
+      `Thank you!`;
+
+    sendWhatsApp(o.farmer_phone, message);
+  }
+
+  // Admin marks a maintenance payment as paid
+  async function markMaintenancePaid(id, party) {
+    if (!window.confirm(
+      `Did you receive the ${party} App Maintenance Fee? Mark as PAID?`
+    )) return;
+
+    try {
+      const result = await api(
+        `/admin/orders/${id}/maintenance/${party}`,
+        { method: 'PATCH' }
+      );
+
+      flash(result.message || 'Payment status updated.');
+      await loadAdminOrders();
+    } catch (e) {
+      flash(e.message);
+    }
+  }
+
+  // Farmer confirms receiving payment from Buyer
+  async function confirmBuyerPayment(id) {
+    if (!window.confirm(
+      'Did you receive the full order payment from the Buyer?'
+    )) return;
+
+    try {
+      const result = await api(
+        `/admin/orders/${id}/confirm-buyer-payment`,
+        { method: 'POST' }
+      );
+
+      flash(result.message || 'Buyer payment confirmed.');
+      await loadPrivate();
+    } catch (e) {
+      flash(e.message);
     }
   }
 
@@ -654,9 +757,7 @@ function App() {
                             <td>{u.name}</td>
                             <td>{u.email}</td>
                             <td>{u.phone || '—'}</td>
-                            <td>
-                              <span className="status">{u.role}</span>
-                            </td>
+                            <td><span className="status">{u.role}</span></td>
                             <td>{u.location || '—'}</td>
                             <td>
                               {u.role !== 'admin' ? (
@@ -828,9 +929,9 @@ function App() {
             <section className="panel">
               <div className="admin-heading">
                 <div>
-                  <h3><ClipboardList size={21} /> All Orders</h3>
+                  <h3><ClipboardList size={21} /> All Orders & Maintenance Fees</h3>
                   <p className="muted">
-                    View orders placed by all buyers and farmers.
+                    Manage buyer and farmer App Maintenance Fees separately.
                   </p>
                 </div>
 
@@ -842,6 +943,44 @@ function App() {
                   <RefreshCw size={16} /> Refresh
                 </button>
               </div>
+
+              {adminOrders.length > 0 && (
+                <div className="dashboard-cards admin-metrics">
+                  <div className="metric">
+                    <span><Wallet size={17} /> Buyer fees paid</span>
+                    <b>
+                      {money(adminOrders
+                        .filter(o => o.buyer_maintenance_status === 'paid')
+                        .reduce((sum, o) => sum + Number(o.buyer_fee || 0), 0))}
+                    </b>
+                    <small>Buyer maintenance fees</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><Wallet size={17} /> Farmer fees paid</span>
+                    <b>
+                      {money(adminOrders
+                        .filter(o => o.farmer_maintenance_status === 'paid')
+                        .reduce((sum, o) => sum + Number(o.farmer_fee || 0), 0))}
+                    </b>
+                    <small>Farmer maintenance fees</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><Wallet size={17} /> Total fees received</span>
+                    <b>
+                      {money(adminOrders.reduce((sum, o) => {
+                        const buyer = o.buyer_maintenance_status === 'paid'
+                          ? Number(o.buyer_fee || 0) : 0;
+                        const farmer = o.farmer_maintenance_status === 'paid'
+                          ? Number(o.farmer_fee || 0) : 0;
+                        return sum + buyer + farmer;
+                      }, 0))}
+                    </b>
+                    <small>Confirmed maintenance income</small>
+                  </div>
+                </div>
+              )}
 
               {adminOrdersLoading ? (
                 <div className="empty">Loading orders...</div>
@@ -857,9 +996,12 @@ function App() {
                         <th>Farmer</th>
                         <th>Farmer Phone</th>
                         <th>Quantity</th>
-                        <th>Unit Price</th>
-                        <th>Total</th>
-                        <th>Status</th>
+                        <th>Order Total</th>
+                        <th>Buyer Fee 5%</th>
+                        <th>Farmer Fee 5%</th>
+                        <th>Buyer Payment</th>
+                        <th>WhatsApp</th>
+                        <th>Order Status</th>
                         <th>Date</th>
                       </tr>
                     </thead>
@@ -874,11 +1016,65 @@ function App() {
                           <td>{o.farmer_name || '—'}</td>
                           <td>{o.farmer_phone || '—'}</td>
                           <td>{o.quantity_kg} kg</td>
-                          <td>{money(o.unit_price)}</td>
                           <td>{money(o.total_price)}</td>
+
                           <td>
-                            <span className="status">{o.status}</span>
+                            <b>{money(o.buyer_fee)}</b>
+                            <small className="status">
+                              {o.buyer_maintenance_status || 'pending'}
+                            </small>
+                            <button
+                              className="btn btn-green btn-small"
+                              disabled={o.buyer_maintenance_status === 'paid'}
+                              onClick={() => markMaintenancePaid(o.id, 'buyer')}
+                            >
+                              {o.buyer_maintenance_status === 'paid'
+                                ? 'Paid'
+                                : 'Mark Paid'}
+                            </button>
                           </td>
+
+                          <td>
+                            <b>{money(o.farmer_fee)}</b>
+                            <small className="status">
+                              {o.farmer_maintenance_status || 'pending'}
+                            </small>
+                            <button
+                              className="btn btn-green btn-small"
+                              disabled={o.farmer_maintenance_status === 'paid'}
+                              onClick={() => markMaintenancePaid(o.id, 'farmer')}
+                            >
+                              {o.farmer_maintenance_status === 'paid'
+                                ? 'Paid'
+                                : 'Mark Paid'}
+                            </button>
+                          </td>
+
+                          <td>
+                            {o.buyer_paid_farmer ? (
+                              <span className="status">Received</span>
+                            ) : (
+                              <span className="status">Not confirmed</span>
+                            )}
+                          </td>
+
+                          <td>
+                            <button
+                              className="btn btn-outline btn-small"
+                              onClick={() => messageBuyer(o)}
+                            >
+                              <MessageCircle size={14} /> Buyer
+                            </button>
+                            <button
+                              className="btn btn-outline btn-small"
+                              onClick={() => messageFarmer(o)}
+                            >
+                              <MessageCircle size={14} /> Farmer
+                            </button>
+                          </td>
+
+                          <td><span className="status">{o.status}</span></td>
+
                           <td>
                             {o.created_at
                               ? new Date(o.created_at).toLocaleString()
@@ -908,6 +1104,7 @@ function App() {
                     <th>Total</th>
                     <th>Status</th>
                     {user.role === 'farmer' && <th>Action</th>}
+                    {user.role === 'farmer' && <th>Buyer Payment</th>}
                   </tr>
                 </thead>
 
@@ -938,6 +1135,21 @@ function App() {
                           {o.status === 'accepted' && (
                             <button onClick={() => updateOrder(o.id, 'completed')}>
                               Complete
+                            </button>
+                          )}
+                        </td>
+                      )}
+
+                      {user.role === 'farmer' && (
+                        <td>
+                          {o.buyer_paid_farmer ? (
+                            <span className="status">Payment Received</span>
+                          ) : (
+                            <button
+                              className="btn btn-green btn-small"
+                              onClick={() => confirmBuyerPayment(o.id)}
+                            >
+                              Buyer Payment Received
                             </button>
                           )}
                         </td>
