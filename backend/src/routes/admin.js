@@ -34,7 +34,7 @@ router.get('/users', authenticate, allowRoles('admin'), async (_req, res, next) 
   }
 });
 
-// Admin All Orders
+// Admin All Orders + Maintenance Fees
 router.get('/orders', authenticate, allowRoles('admin'), async (_req, res, next) => {
   try {
     const [orders] = await pool.query(
@@ -45,6 +45,14 @@ router.get('/orders', authenticate, allowRoles('admin'), async (_req, res, next)
         o.total_price,
         o.status,
         o.created_at,
+        o.buyer_maintenance_fee,
+        o.farmer_maintenance_fee,
+        o.buyer_maintenance_status,
+        o.farmer_maintenance_status,
+        o.buyer_paid_farmer,
+        ROUND(o.total_price * 0.05, 2) AS buyer_fee,
+        ROUND(o.total_price * 0.05, 2) AS farmer_fee,
+        ROUND(o.total_price * 0.10, 2) AS total_maintenance_fee,
         l.title AS listing_title,
         l.crop,
         b.name AS buyer_name,
@@ -63,6 +71,96 @@ router.get('/orders', authenticate, allowRoles('admin'), async (_req, res, next)
     next(e);
   }
 });
+
+// Farmer confirms buyer paid for the order
+router.post(
+  '/orders/:id/confirm-buyer-payment',
+  authenticate,
+  allowRoles('farmer'),
+  async (req, res, next) => {
+    try {
+      const orderId = Number(req.params.id);
+      const farmerId = req.user.id;
+
+      if (!Number.isInteger(orderId) || orderId <= 0) {
+        return res.status(400).json({ message: 'Invalid order ID.' });
+      }
+
+      const [orders] = await pool.query(
+        'SELECT id, buyer_paid_farmer FROM orders WHERE id = ? AND farmer_id = ?',
+        [orderId, farmerId]
+      );
+
+      if (!orders.length) {
+        return res.status(404).json({ message: 'Order not found.' });
+      }
+
+      if (orders[0].buyer_paid_farmer) {
+        return res.json({ message: 'Buyer payment already confirmed.' });
+      }
+
+      await pool.query(
+        'UPDATE orders SET buyer_paid_farmer = 1 WHERE id = ? AND farmer_id = ?',
+        [orderId, farmerId]
+      );
+
+      res.json({
+        message: 'Buyer payment received confirmation saved successfully.'
+      });
+    } catch (e) {
+      next(e);
+    }
+  }
+);
+
+// Admin marks buyer or farmer maintenance fee as paid
+router.patch(
+  '/orders/:id/maintenance/:party',
+  authenticate,
+  allowRoles('admin'),
+  async (req, res, next) => {
+    try {
+      const orderId = Number(req.params.id);
+      const party = req.params.party;
+
+      if (!Number.isInteger(orderId) || orderId <= 0) {
+        return res.status(400).json({ message: 'Invalid order ID.' });
+      }
+
+      if (!['buyer', 'farmer'].includes(party)) {
+        return res.status(400).json({
+          message: 'Party must be buyer or farmer.'
+        });
+      }
+
+      const statusColumn = party === 'buyer'
+        ? 'buyer_maintenance_status'
+        : 'farmer_maintenance_status';
+
+      const feeColumn = party === 'buyer'
+        ? 'buyer_maintenance_fee'
+        : 'farmer_maintenance_fee';
+
+      const [result] = await pool.query(
+        `UPDATE orders
+         SET ${statusColumn} = 'paid',
+             ${feeColumn} = ROUND(total_price * 0.05, 2)
+         WHERE id = ?`,
+        [orderId]
+      );
+
+      if (!result.affectedRows) {
+        return res.status(404).json({ message: 'Order not found.' });
+      }
+
+      res.json({
+        message: `${party} maintenance fee marked as paid.`
+      });
+    } catch (e) {
+      next(e);
+    }
+  }
+);
 
 // Admin Force Delete User
 router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, next) => {
