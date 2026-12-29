@@ -118,7 +118,6 @@ function App() {
     }
   }
 
-  // WhatsApp phone number formatting
   function whatsappNumber(phone) {
     let number = String(phone || '').replace(/\D/g, '');
 
@@ -129,7 +128,6 @@ function App() {
     return number;
   }
 
-  // Open WhatsApp with a prepared message
   function sendWhatsApp(phone, message) {
     const number = whatsappNumber(phone);
 
@@ -144,7 +142,6 @@ function App() {
     );
   }
 
-  // Buyer maintenance fee message
   function messageBuyer(o) {
     const fee = Number(o.total_price || 0) * 0.05;
 
@@ -163,7 +160,6 @@ function App() {
     sendWhatsApp(o.buyer_phone, message);
   }
 
-  // Farmer maintenance fee message
   function messageFarmer(o) {
     const fee = Number(o.total_price || 0) * 0.05;
 
@@ -176,7 +172,7 @@ function App() {
       `Quantity: ${o.quantity_kg} kg\n` +
       `Order value: ${money(o.total_price)}\n` +
       `App Maintenance Fee (5%): ${money(fee)}\n\n` +
-      `Please collect the order payment from the Buyer.\n` +
+      `Please collect the full order payment from the Buyer.\n` +
       `Please transfer your App Maintenance Fee separately to the HARVESTLINK Admin account.\n` +
       `Contact Admin for bank account details.\n\n` +
       `Thank you!`;
@@ -184,7 +180,6 @@ function App() {
     sendWhatsApp(o.farmer_phone, message);
   }
 
-  // Admin marks a maintenance payment as paid
   async function markMaintenancePaid(id, party) {
     if (!window.confirm(
       `Did you receive the ${party} App Maintenance Fee? Mark as PAID?`
@@ -203,7 +198,6 @@ function App() {
     }
   }
 
-  // Farmer confirms receiving payment from Buyer
   async function confirmBuyerPayment(id) {
     if (!window.confirm(
       'Did you receive the full order payment from the Buyer?'
@@ -464,7 +458,6 @@ function App() {
 
       {notice && <div className="toast">{notice}</div>}
 
-      {/* MARKETPLACE */}
       {page === 'market' && (
         <>
           <section className="hero">
@@ -649,7 +642,6 @@ function App() {
         </>
       )}
 
-      {/* DASHBOARD */}
       {page === 'dashboard' && (
         <main className="section page-section">
           <div className="eyebrow">
@@ -917,7 +909,6 @@ function App() {
         </main>
       )}
 
-      {/* ORDERS */}
       {page === 'orders' && (
         <main className="section page-section">
           <div className="eyebrow">ORDER MANAGEMENT</div>
@@ -1059,18 +1050,54 @@ function App() {
                           </td>
 
                           <td>
-                            <button
-                              className="btn btn-outline btn-small"
-                              onClick={() => messageBuyer(o)}
-                            >
-                              <MessageCircle size={14} /> Buyer
-                            </button>
-                            <button
-                              className="btn btn-outline btn-small"
-                              onClick={() => messageFarmer(o)}
-                            >
-                              <MessageCircle size={14} /> Farmer
-                            </button>
+                            <div style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '8px',
+                              minWidth: '105px'
+                            }}>
+                              <button
+                                type="button"
+                                onClick={() => messageBuyer(o)}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '6px',
+                                  width: '100%',
+                                  padding: '10px 12px',
+                                  border: 'none',
+                                  borderRadius: '7px',
+                                  backgroundColor: '#176b45',
+                                  color: '#ffffff',
+                                  fontWeight: 700,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <MessageCircle size={14} /> Buyer
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => messageFarmer(o)}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '6px',
+                                  width: '100%',
+                                  padding: '10px 12px',
+                                  border: 'none',
+                                  borderRadius: '7px',
+                                  backgroundColor: '#176b45',
+                                  color: '#ffffff',
+                                  fontWeight: 700,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                <MessageCircle size={14} /> Farmer
+                              </button>
+                            </div>
                           </td>
 
                           <td><span className="status">{o.status}</span></td>
@@ -1169,7 +1196,6 @@ function App() {
         </main>
       )}
 
-      {/* PRICE GUIDE */}
       {page === 'price' && (
         <main className="section page-section">
           <div className="eyebrow">HARVESTLINK PRICE GUIDE</div>
@@ -1237,7 +1263,6 @@ function App() {
         <small>© {new Date().getFullYear()} HarvestLink · MVP</small>
       </footer>
 
-      {/* AUTH MODAL */}
       {showAuth && (
         <div
           className="modal-backdrop"
