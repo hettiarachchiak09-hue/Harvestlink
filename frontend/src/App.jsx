@@ -1,49 +1,1078 @@
-import React,{useEffect,useMemo,useState} from 'react';
-import {Sprout,ShoppingBasket,Leaf,LogIn,LogOut,Plus,Search,MapPin,PackageCheck,Tractor,ArrowRight,ChartNoAxesCombined,Menu,X,BrainCircuit} from 'lucide-react';
-import {api,setSession,clearSession,getUser} from './api';
 
-const money=n=>`Rs. ${Number(n||0).toLocaleString('en-LK',{maximumFractionDigits:2})}`;
-function App(){
- const [user,setUser]=useState(getUser()),[page,setPage]=useState('market'),[listings,setListings]=useState([]),[orders,setOrders]=useState([]),[q,setQ]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[showAuth,setShowAuth]=useState(false),[authMode,setAuthMode]=useState('login'),[mobileMenu,setMobileMenu]=useState(false);
- const [auth,setAuth]=useState({name:'',email:'',password:'',phone:'',location:'',role:'farmer'});
- const [form,setForm]=useState({title:'',crop:'',description:'',quantity_kg:'',price_per_kg:'',location:'',image_url:''});
- const [orderQty,setOrderQty]=useState({});
- const [price,setPrice]=useState({crop:'',quantity_kg:'100',base_price_lkr:''});
- const [suggestion,setSuggestion]=useState(null);
- const flash=m=>{setNotice(m);setTimeout(()=>setNotice(''),4500)};
- async function loadMarket(){try{const d=await api(`/listings?q=${encodeURIComponent(q)}`);setListings(d.listings)}catch(e){flash(e.message)}}
- async function loadPrivate(){if(!user)return;try{const [l,o]=await Promise.all([user.role==='farmer'?api('/listings/mine'):Promise.resolve({listings:[]}),api('/orders/mine')]);if(user.role==='farmer')setListings(l.listings);setOrders(o.orders)}catch(e){flash(e.message)}}
- useEffect(()=>{loadMarket()},[]);
- useEffect(()=>{if(user)loadPrivate()},[user]);
- async function submitAuth(e){e.preventDefault();setBusy(true);try{const d=await api(`/auth/${authMode}`,{method:'POST',body:JSON.stringify(auth)});setSession(d);setUser(d.user);setShowAuth(false);setPage('dashboard');flash(`Welcome, ${d.user.name}!`)}catch(e){flash(e.message)}finally{setBusy(false)}}
- async function createListing(e){e.preventDefault();setBusy(true);try{await api('/listings',{method:'POST',body:JSON.stringify({...form,quantity_kg:Number(form.quantity_kg),price_per_kg:Number(form.price_per_kg)})});setForm({title:'',crop:'',description:'',quantity_kg:'',price_per_kg:'',location:'',image_url:''});flash('Your harvest is now listed.');await loadPrivate()}catch(e){flash(e.message)}finally{setBusy(false)}}
- async function placeOrder(l){const qty=Number(orderQty[l.id]||1);setBusy(true);try{const d=await api('/orders',{method:'POST',body:JSON.stringify({listing_id:l.id,quantity_kg:qty})});flash(`${d.message} Total: ${money(d.total_price)}`);await loadMarket();await loadPrivate()}catch(e){flash(e.message)}finally{setBusy(false)}}
- async function updateOrder(id,status){try{await api(`/orders/${id}/status`,{method:'PATCH',body:JSON.stringify({status})});flash('Order updated.');await loadPrivate()}catch(e){flash(e.message)}}
- async function priceCheck(e){e.preventDefault();try{setSuggestion(await api('/ai/price-suggestion',{method:'POST',body:JSON.stringify(price)}))}catch(e){flash(e.message)}}
- function logout(){clearSession();setUser(null);setPage('market');flash('You have logged out.');}
- const filtered=useMemo(()=>listings.filter(x=>`${x.title} ${x.crop} ${x.location}`.toLowerCase().includes(q.toLowerCase())),[listings,q]);
- const nav=[['market','Marketplace'],['dashboard','Dashboard'],['orders','Orders'],['price','Price Guide']];
- return <div className="app">
-  <header className="topbar"><a className="brand" href="#" onClick={e=>{e.preventDefault();setPage('market')}}><span className="brandmark"><Sprout size={23}/></span><span>harvest<span className="brandlight">link</span><small>FROM FARM TO MARKET</small></span></a>
-   <nav className={mobileMenu?'nav open':'nav'}>{nav.map(([id,label])=><button key={id} className={page===id?'navlink active':'navlink'} onClick={()=>{setPage(id);setMobileMenu(false);if(id==='market')loadMarket();if(id==='dashboard'||id==='orders')loadPrivate()}}>{label}</button>)}</nav>
-   <div className="head-actions">{user?<><span className="user-chip">{user.name} · {user.role}</span><button className="iconbtn" onClick={logout} title="Log out"><LogOut size={18}/></button></>:<button className="btn btn-dark btn-small" onClick={()=>setShowAuth(true)}><LogIn size={16}/> Sign in</button>}<button className="iconbtn mobile-toggle" onClick={()=>setMobileMenu(!mobileMenu)}>{mobileMenu?<X/>:<Menu/>}</button></div>
-  </header>
-  {notice&&<div className="toast">{notice}</div>}
-  {page==='market'&&<><section className="hero"><div className="hero-copy"><div className="eyebrow"><Leaf size={15}/> A smarter agricultural marketplace</div><h1>Good harvests.<br/><em>Better connections.</em></h1><p>Bringing farmers and buyers together. Discover fresh local produce, transparent prices and new opportunities.</p><div className="hero-actions"><button className="btn btn-lime" onClick={()=>user?.role==='farmer'?setPage('dashboard'):setShowAuth(true)}>Start selling <ArrowRight size={17}/></button><button className="btn btn-outline" onClick={()=>document.getElementById('market')?.scrollIntoView({behavior:'smooth'})}>Explore produce</button></div><div className="hero-stats"><div><b>01</b><span>Connect directly</span></div><div><b>02</b><span>Discover produce</span></div><div><b>03</b><span>Grow together</span></div></div></div><div className="hero-art"><div className="sun"></div><div className="field field1"></div><div className="field field2"></div><div className="field field3"></div><div className="produce-card"><span>🌾</span><div><b>Local harvests</b><small>Fresh from the farm</small></div><Leaf/></div></div></section>
-   <section className="trust-strip"><span><Tractor/> Built for farming communities</span><span><ShoppingBasket/> Simple buying & selling</span><span><PackageCheck/> Clear order tracking</span></section>
-   <main id="market" className="section"><div className="section-head"><div><div className="eyebrow">THE MARKETPLACE</div><h2>Fresh from the fields</h2><p>Browse available harvests from local farmers.</p></div><div className="searchbox"><Search size={18}/><input value={q} onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&loadMarket()} placeholder="Search crops or locations..."/><button onClick={loadMarket}>Search</button></div></div>
-    <div className="listing-grid">{filtered.map(l=><article className="listing-card" key={l.id}><div className="crop-visual"><span>{cropEmoji(l.crop)}</span><small>FRESH HARVEST</small></div><div className="listing-body"><div className="card-kicker">{l.crop}</div><h3>{l.title}</h3><p className="location"><MapPin size={14}/>{l.location}</p><div className="price-row"><div><b>{money(l.price_per_kg)}</b><small>per kg</small></div><span>{Number(l.quantity_kg).toLocaleString()} kg available</span></div>{user?.role==='buyer'?<div className="buy-row"><input type="number" min="1" max={l.quantity_kg} value={orderQty[l.id]||1} onChange={e=>setOrderQty({...orderQty,[l.id]:e.target.value})}/><button className="btn btn-dark" disabled={busy} onClick={()=>placeOrder(l)}>Order</button></div>:!user?<button className="btn btn-dark full" onClick={()=>setShowAuth(true)}>Sign in to order</button>:<div className="seller-note">Listed by {l.farmer_name}</div>}</div></article>)}</div>
-    {!filtered.length&&<div className="empty"><ShoppingBasket size={34}/><h3>No harvests found yet</h3><p>Try another search, or sign in as a farmer to publish the first listing.</p></div>}
-   </main></>}
-  {page==='dashboard'&&<main className="section page-section"><div className="eyebrow">YOUR WORKSPACE</div><h2>Dashboard</h2>{!user?<LoginPrompt open={()=>setShowAuth(true)}/>:<><p className="muted">Welcome back, {user.name}. Manage your HarvestLink activity.</p><div className="dashboard-cards"><div className="metric"><span>Account type</span><b>{user.role}</b><small>{user.location||'Location not added'}</small></div><div className="metric"><span>My listings</span><b>{user.role==='farmer'?listings.length:'—'}</b><small>Available harvests</small></div><div className="metric"><span>My orders</span><b>{orders.length}</b><small>Order activity</small></div></div>
-   {user.role==='farmer'?<div className="two-col"><section className="panel"><h3><Plus/> Publish a harvest</h3><form className="form-grid" onSubmit={createListing}><Field label="Listing title" value={form.title} set={v=>setForm({...form,title:v})} placeholder="e.g. Fresh Nuwara Eliya carrots" required/><Field label="Crop" value={form.crop} set={v=>setForm({...form,crop:v})} placeholder="e.g. Carrot" required/><Field label="Quantity (kg)" type="number" value={form.quantity_kg} set={v=>setForm({...form,quantity_kg:v})} required/><Field label="Price per kg (LKR)" type="number" value={form.price_per_kg} set={v=>setForm({...form,price_per_kg:v})} required/><Field label="Location" value={form.location} set={v=>setForm({...form,location:v})} placeholder="Town / District" required/><Field label="Image URL (optional)" value={form.image_url} set={v=>setForm({...form,image_url:v})} placeholder="https://..."/><label className="field full-field">Description<textarea value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></label><button className="btn btn-green full-field" disabled={busy}>Publish listing</button></form></section><section className="panel"><h3><PackageCheck/> Your harvest listings</h3>{listings.map(l=><div className="simple-row" key={l.id}><div><b>{l.title}</b><small>{l.crop} · {l.quantity_kg} kg</small></div><span>{money(l.price_per_kg)}/kg</span></div>)}{!listings.length&&<p className="muted">Your listings will appear here.</p>}</section></div>:<section className="panel"><h3><ShoppingBasket/> Buyer account</h3><p>Browse the marketplace and place orders directly with farmers.</p><button className="btn btn-green" onClick={()=>setPage('market')}>Browse harvests</button></section>}</>}</main>}
-  {page==='orders'&&<main className="section page-section"><div className="eyebrow">ORDER MANAGEMENT</div><h2>Your orders</h2>{!user?<LoginPrompt open={()=>setShowAuth(true)}/>:orders.length?<div className="panel table-wrap"><table><thead><tr><th>Harvest</th><th>{user.role==='farmer'?'Buyer':'Farmer'}</th><th>Quantity</th><th>Total</th><th>Status</th>{user.role==='farmer'&&<th>Action</th>}</tr></thead><tbody>{orders.map(o=><tr key={o.id}><td>{o.listing_title}</td><td>{user.role==='farmer'?o.buyer_name:o.farmer_name}</td><td>{o.quantity_kg} kg</td><td>{money(o.total_price)}</td><td><span className="status">{o.status}</span></td>{user.role==='farmer'&&<td className="actions-cell">{o.status==='pending'&&<><button onClick={()=>updateOrder(o.id,'accepted')}>Accept</button><button onClick={()=>updateOrder(o.id,'rejected')}>Reject</button></>}{o.status==='accepted'&&<button onClick={()=>updateOrder(o.id,'completed')}>Complete</button>}</td>}</tr>)}</tbody></table></div>:<div className="empty"><PackageCheck size={34}/><h3>No orders yet</h3><p>Your order activity will appear here.</p></div>}</main>}
-  {page==='price'&&<main className="section page-section"><div className="eyebrow">HARVESTLINK PRICE GUIDE</div><h2>Make informed pricing decisions</h2><p className="muted">Get an indicative estimate to help start a pricing conversation.</p><div className="price-tool panel"><div className="tool-icon"><BrainCircuit size={28}/></div><h3>Harvest price guide</h3><p>This first version uses a transparent calculation. It is not trained AI or live market data.</p><form onSubmit={priceCheck} className="form-grid"><Field label="Crop" value={price.crop} set={v=>setPrice({...price,crop:v})} placeholder="e.g. Pumpkin" required/><Field label="Quantity (kg)" type="number" value={price.quantity_kg} set={v=>setPrice({...price,quantity_kg:v})} required/><Field label="Your expected base price (LKR/kg)" type="number" value={price.base_price_lkr} set={v=>setPrice({...price,base_price_lkr:v})} required/><button className="btn btn-green full-field">Estimate price</button></form>{suggestion&&<div className="suggestion"><span>Indicative price per kg</span><b>{money(suggestion.suggested_price_per_kg)}</b><p>Possible range: {money(suggestion.low_estimate)} – {money(suggestion.high_estimate)}</p><small>{suggestion.explanation}</small></div>}</div></main>}
-  <footer><div className="footer-brand"><Sprout/> HARVESTLINK</div><p>Connecting harvests to opportunity.</p><small>© {new Date().getFullYear()} HarvestLink · MVP</small></footer>
-  {showAuth&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setShowAuth(false)}><div className="modal"><button className="modal-close" onClick={()=>setShowAuth(false)}><X/></button><div className="eyebrow">{authMode==='login'?'WELCOME BACK':'JOIN HARVESTLINK'}</div><h2>{authMode==='login'?'Sign in':'Create your account'}</h2><form onSubmit={submitAuth} className="form-grid">{authMode==='register'&&<><Field label="Full name" value={auth.name} set={v=>setAuth({...auth,name:v})} required/><Field label="Phone" value={auth.phone} set={v=>setAuth({...auth,phone:v})}/><Field label="Location" value={auth.location} set={v=>setAuth({...auth,location:v})}/><label className="field">I am a<select value={auth.role} onChange={e=>setAuth({...auth,role:e.target.value})}><option value="farmer">Farmer</option><option value="buyer">Buyer</option></select></label></>}<Field label="Email" type="email" value={auth.email} set={v=>setAuth({...auth,email:v})} required/><Field label="Password" type="password" value={auth.password} set={v=>setAuth({...auth,password:v})} required/><button className="btn btn-green full-field" disabled={busy}>{busy?'Please wait…':authMode==='login'?'Sign in':'Create account'}</button></form><p className="switch-auth">{authMode==='login'?"Don't have an account?":"Already registered?"} <button onClick={()=>setAuthMode(authMode==='login'?'register':'login')}>{authMode==='login'?'Register':'Sign in'}</button></p></div></div>}
- </div>
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Sprout, ShoppingBasket, Leaf, LogIn, LogOut, Plus, Search,
+  MapPin, PackageCheck, Tractor, ArrowRight, Menu, X, BrainCircuit,
+  Users, Trash2, RefreshCw, ShieldCheck, UserRound, Store, ClipboardList
+} from 'lucide-react';
+import { api, setSession, clearSession, getUser } from './api';
+
+const money = n => `Rs. ${Number(n || 0).toLocaleString('en-LK', { maximumFractionDigits: 2 })}`;
+
+function App() {
+  const [user, setUser] = useState(getUser());
+  const [page, setPage] = useState('market');
+  const [listings, setListings] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [q, setQ] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
+  const [authMode, setAuthMode] = useState('login');
+  const [mobileMenu, setMobileMenu] = useState(false);
+
+  const [auth, setAuth] = useState({
+    name: '', email: '', password: '', phone: '', location: '', role: 'farmer'
+  });
+
+  const [form, setForm] = useState({
+    title: '', crop: '', description: '', quantity_kg: '',
+    price_per_kg: '', location: '', image_url: ''
+  });
+
+  const [orderQty, setOrderQty] = useState({});
+  const [price, setPrice] = useState({
+    crop: '', quantity_kg: '100', base_price_lkr: ''
+  });
+  const [suggestion, setSuggestion] = useState(null);
+
+  // Admin data
+  const [adminSummary, setAdminSummary] = useState(null);
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [adminLoading, setAdminLoading] = useState(false);
+
+  const flash = m => {
+    setNotice(m);
+    setTimeout(() => setNotice(''), 4500);
+  };
+
+  async function loadMarket() {
+    try {
+      const d = await api(`/listings?q=${encodeURIComponent(q)}`);
+      setListings(d.listings || []);
+    } catch (e) {
+      flash(e.message);
+    }
+  }
+
+  async function loadPrivate() {
+    if (!user) return;
+
+    try {
+      if (user.role === 'admin') {
+        setOrders([]);
+        return;
+      }
+
+      const [l, o] = await Promise.all([
+        user.role === 'farmer'
+          ? api('/listings/mine')
+          : Promise.resolve({ listings: [] }),
+        api('/orders/mine')
+      ]);
+
+      if (user.role === 'farmer') {
+        setListings(l.listings || []);
+      }
+
+      setOrders(o.orders || []);
+    } catch (e) {
+      flash(e.message);
+    }
+  }
+
+  // Load Admin Dashboard data
+  async function loadAdmin() {
+    if (!user || user.role !== 'admin') return;
+
+    setAdminLoading(true);
+
+    try {
+      const [summary, users] = await Promise.all([
+        api('/admin/summary'),
+        api('/admin/users')
+      ]);
+
+      setAdminSummary(summary);
+      setAdminUsers(users.users || []);
+    } catch (e) {
+      flash(e.message);
+    } finally {
+      setAdminLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadMarket();
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+
+    loadPrivate();
+
+    if (user.role === 'admin') {
+      loadAdmin();
+    } else {
+      setAdminSummary(null);
+      setAdminUsers([]);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (user?.role === 'admin' && page === 'dashboard') {
+      loadAdmin();
+    }
+  }, [page]);
+
+  async function submitAuth(e) {
+    e.preventDefault();
+    setBusy(true);
+
+    try {
+      const d = await api(`/auth/${authMode}`, {
+        method: 'POST',
+        body: JSON.stringify(auth)
+      });
+
+      setSession(d);
+      setUser(d.user);
+      setShowAuth(false);
+      setPage('dashboard');
+      flash(`Welcome, ${d.user.name}!`);
+    } catch (e) {
+      flash(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createListing(e) {
+    e.preventDefault();
+    setBusy(true);
+
+    try {
+      await api('/listings', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          quantity_kg: Number(form.quantity_kg),
+          price_per_kg: Number(form.price_per_kg)
+        })
+      });
+
+      setForm({
+        title: '', crop: '', description: '', quantity_kg: '',
+        price_per_kg: '', location: '', image_url: ''
+      });
+
+      flash('Your harvest is now listed.');
+      await loadPrivate();
+    } catch (e) {
+      flash(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function placeOrder(l) {
+    const qty = Number(orderQty[l.id] || 1);
+    setBusy(true);
+
+    try {
+      const d = await api('/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          listing_id: l.id,
+          quantity_kg: qty
+        })
+      });
+
+      flash(`${d.message} Total: ${money(d.total_price)}`);
+      await loadMarket();
+      await loadPrivate();
+    } catch (e) {
+      flash(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateOrder(id, status) {
+    try {
+      await api(`/orders/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status })
+      });
+
+      flash('Order updated.');
+      await loadPrivate();
+    } catch (e) {
+      flash(e.message);
+    }
+  }
+
+  async function priceCheck(e) {
+    e.preventDefault();
+
+    try {
+      setSuggestion(await api('/ai/price-suggestion', {
+        method: 'POST',
+        body: JSON.stringify(price)
+      }));
+    } catch (e) {
+      flash(e.message);
+    }
+  }
+
+  // Admin: Delete User
+  async function deleteUser(id, name) {
+    if (!window.confirm(`Are you sure you want to delete ${name}?`)) {
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const result = await api(`/admin/users/${id}`, {
+        method: 'DELETE'
+      });
+
+      flash(result.message || 'User deleted successfully.');
+      await loadAdmin();
+    } catch (e) {
+      flash(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function logout() {
+    clearSession();
+    setUser(null);
+    setPage('market');
+    setAdminSummary(null);
+    setAdminUsers([]);
+    setOrders([]);
+    flash('You have logged out.');
+  }
+
+  const filtered = useMemo(
+    () => listings.filter(x =>
+      `${x.title} ${x.crop} ${x.location}`.toLowerCase().includes(q.toLowerCase())
+    ),
+    [listings, q]
+  );
+
+  const nav = [
+    ['market', 'Marketplace'],
+    ['dashboard', user?.role === 'admin' ? 'Admin Dashboard' : 'Dashboard'],
+    ['orders', 'Orders'],
+    ['price', 'Price Guide']
+  ];
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <a
+          className="brand"
+          href="#"
+          onClick={e => {
+            e.preventDefault();
+            setPage('market');
+          }}
+        >
+          <span className="brandmark"><Sprout size={23} /></span>
+          <span>
+            harvest<span className="brandlight">link</span>
+            <small>FROM FARM TO MARKET</small>
+          </span>
+        </a>
+
+        <nav className={mobileMenu ? 'nav open' : 'nav'}>
+          {nav.map(([id, label]) => (
+            <button
+              key={id}
+              className={page === id ? 'navlink active' : 'navlink'}
+              onClick={() => {
+                setPage(id);
+                setMobileMenu(false);
+
+                if (id === 'market') loadMarket();
+                if (id === 'dashboard' || id === 'orders') loadPrivate();
+                if (id === 'dashboard' && user?.role === 'admin') loadAdmin();
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="head-actions">
+          {user ? (
+            <>
+              <span className="user-chip">
+                {user.name} · {user.role}
+              </span>
+              <button className="iconbtn" onClick={logout} title="Log out">
+                <LogOut size={18} />
+              </button>
+            </>
+          ) : (
+            <button
+              className="btn btn-dark btn-small"
+              onClick={() => setShowAuth(true)}
+            >
+              <LogIn size={16} /> Sign in
+            </button>
+          )}
+
+          <button
+            className="iconbtn mobile-toggle"
+            onClick={() => setMobileMenu(!mobileMenu)}
+          >
+            {mobileMenu ? <X /> : <Menu />}
+          </button>
+        </div>
+      </header>
+
+      {notice && <div className="toast">{notice}</div>}
+
+      {/* MARKETPLACE */}
+      {page === 'market' && (
+        <>
+          <section className="hero">
+            <div className="hero-copy">
+              <div className="eyebrow">
+                <Leaf size={15} /> A smarter agricultural marketplace
+              </div>
+
+              <h1>Good harvests.<br /><em>Better connections.</em></h1>
+
+              <p>
+                Bringing farmers and buyers together. Discover fresh local
+                produce, transparent prices and new opportunities.
+              </p>
+
+              <div className="hero-actions">
+                <button
+                  className="btn btn-lime"
+                  onClick={() =>
+                    user?.role === 'farmer'
+                      ? setPage('dashboard')
+                      : setShowAuth(true)
+                  }
+                >
+                  Start selling <ArrowRight size={17} />
+                </button>
+
+                <button
+                  className="btn btn-outline"
+                  onClick={() =>
+                    document.getElementById('market')?.scrollIntoView({
+                      behavior: 'smooth'
+                    })
+                  }
+                >
+                  Explore produce
+                </button>
+              </div>
+
+              <div className="hero-stats">
+                <div><b>01</b><span>Connect directly</span></div>
+                <div><b>02</b><span>Discover produce</span></div>
+                <div><b>03</b><span>Grow together</span></div>
+              </div>
+            </div>
+
+            <div className="hero-art">
+              <div className="sun"></div>
+              <div className="field field1"></div>
+              <div className="field field2"></div>
+              <div className="field field3"></div>
+              <div className="produce-card">
+                <span>🌾</span>
+                <div>
+                  <b>Local harvests</b>
+                  <small>Fresh from the farm</small>
+                </div>
+                <Leaf />
+              </div>
+            </div>
+          </section>
+
+          <section className="trust-strip">
+            <span><Tractor /> Built for farming communities</span>
+            <span><ShoppingBasket /> Simple buying & selling</span>
+            <span><PackageCheck /> Clear order tracking</span>
+          </section>
+
+          <main id="market" className="section">
+            <div className="section-head">
+              <div>
+                <div className="eyebrow">THE MARKETPLACE</div>
+                <h2>Fresh from the fields</h2>
+                <p>Browse available harvests from local farmers.</p>
+              </div>
+
+              <div className="searchbox">
+                <Search size={18} />
+                <input
+                  value={q}
+                  onChange={e => setQ(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && loadMarket()}
+                  placeholder="Search crops or locations..."
+                />
+                <button onClick={loadMarket}>Search</button>
+              </div>
+            </div>
+
+            <div className="listing-grid">
+              {filtered.map(l => (
+                <article className="listing-card" key={l.id}>
+                  <div className="crop-visual">
+                    <span>{cropEmoji(l.crop)}</span>
+                    <small>FRESH HARVEST</small>
+                  </div>
+
+                  <div className="listing-body">
+                    <div className="card-kicker">{l.crop}</div>
+                    <h3>{l.title}</h3>
+
+                    <p className="location">
+                      <MapPin size={14} /> {l.location}
+                    </p>
+
+                    <div className="price-row">
+                      <div>
+                        <b>{money(l.price_per_kg)}</b>
+                        <small>per kg</small>
+                      </div>
+                      <span>
+                        {Number(l.quantity_kg).toLocaleString()} kg available
+                      </span>
+                    </div>
+
+                    {user?.role === 'buyer' ? (
+                      <div className="buy-row">
+                        <input
+                          type="number"
+                          min="1"
+                          max={l.quantity_kg}
+                          value={orderQty[l.id] || 1}
+                          onChange={e =>
+                            setOrderQty({
+                              ...orderQty,
+                              [l.id]: e.target.value
+                            })
+                          }
+                        />
+                        <button
+                          className="btn btn-dark"
+                          disabled={busy}
+                          onClick={() => placeOrder(l)}
+                        >
+                          Order
+                        </button>
+                      </div>
+                    ) : !user ? (
+                      <button
+                        className="btn btn-dark full"
+                        onClick={() => setShowAuth(true)}
+                      >
+                        Sign in to order
+                      </button>
+                    ) : (
+                      <div className="seller-note">
+                        Listed by {l.farmer_name}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            {!filtered.length && (
+              <div className="empty">
+                <ShoppingBasket size={34} />
+                <h3>No harvests found yet</h3>
+                <p>
+                  Try another search, or sign in as a farmer to publish the
+                  first listing.
+                </p>
+              </div>
+            )}
+          </main>
+        </>
+      )}
+
+      {/* DASHBOARD */}
+      {page === 'dashboard' && (
+        <main className="section page-section">
+          <div className="eyebrow">
+            {user?.role === 'admin' ? 'ADMINISTRATION' : 'YOUR WORKSPACE'}
+          </div>
+
+          <h2>
+            {user?.role === 'admin' ? 'Admin Dashboard' : 'Dashboard'}
+          </h2>
+
+          {!user ? (
+            <LoginPrompt open={() => setShowAuth(true)} />
+          ) : user.role === 'admin' ? (
+            <>
+              <p className="muted">
+                Welcome back, {user.name}. Manage your HarvestLink platform.
+              </p>
+
+              <div className="admin-heading">
+                <div>
+                  <h3><ShieldCheck size={21} /> Platform overview</h3>
+                  <p className="muted">Live information from your database.</p>
+                </div>
+
+                <button
+                  className="btn btn-outline"
+                  onClick={loadAdmin}
+                  disabled={adminLoading}
+                >
+                  <RefreshCw size={16} /> Refresh
+                </button>
+              </div>
+
+              {adminLoading && !adminSummary ? (
+                <div className="empty">Loading admin information...</div>
+              ) : (
+                <div className="dashboard-cards admin-metrics">
+                  <div className="metric">
+                    <span><Users size={17} /> Total users</span>
+                    <b>{adminSummary?.total_users ?? 0}</b>
+                    <small>Registered accounts</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><Sprout size={17} /> Farmers</span>
+                    <b>{adminSummary?.total_farmers ?? 0}</b>
+                    <small>Farmer accounts</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><UserRound size={17} /> Buyers</span>
+                    <b>{adminSummary?.total_buyers ?? 0}</b>
+                    <small>Buyer accounts</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><Store size={17} /> Listings</span>
+                    <b>{adminSummary?.total_listings ?? 0}</b>
+                    <small>Published harvests</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><ClipboardList size={17} /> Orders</span>
+                    <b>{adminSummary?.total_orders ?? 0}</b>
+                    <small>Platform orders</small>
+                  </div>
+                </div>
+              )}
+
+              <section className="panel admin-users-panel">
+                <div className="admin-heading">
+                  <div>
+                    <h3><Users size={21} /> User Management</h3>
+                    <p className="muted">
+                      View and manage registered platform users.
+                    </p>
+                  </div>
+
+                  <span className="status">
+                    {adminUsers.length} Users
+                  </span>
+                </div>
+
+                {adminLoading ? (
+                  <div className="empty">Loading users...</div>
+                ) : adminUsers.length ? (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Name</th>
+                          <th>Email</th>
+                          <th>Phone</th>
+                          <th>Role</th>
+                          <th>Location</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {adminUsers.map(u => (
+                          <tr key={u.id}>
+                            <td>{u.id}</td>
+                            <td>{u.name}</td>
+                            <td>{u.email}</td>
+                            <td>{u.phone || '—'}</td>
+                            <td>
+                              <span className="status">{u.role}</span>
+                            </td>
+                            <td>{u.location || '—'}</td>
+                            <td>
+                              {u.role !== 'admin' ? (
+                                <button
+                                  className="admin-delete-btn"
+                                  disabled={busy}
+                                  onClick={() => deleteUser(u.id, u.name)}
+                                  title="Delete user"
+                                >
+                                  <Trash2 size={15} /> Delete
+                                </button>
+                              ) : (
+                                <span className="muted">Protected</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="empty">
+                    <Users size={34} />
+                    <h3>No users found</h3>
+                    <p>Registered users will appear here.</p>
+                  </div>
+                )}
+              </section>
+            </>
+          ) : (
+            <>
+              <p className="muted">
+                Welcome back, {user.name}. Manage your HarvestLink activity.
+              </p>
+
+              <div className="dashboard-cards">
+                <div className="metric">
+                  <span>Account type</span>
+                  <b>{user.role}</b>
+                  <small>{user.location || 'Location not added'}</small>
+                </div>
+
+                <div className="metric">
+                  <span>My listings</span>
+                  <b>{user.role === 'farmer' ? listings.length : '—'}</b>
+                  <small>Available harvests</small>
+                </div>
+
+                <div className="metric">
+                  <span>My orders</span>
+                  <b>{orders.length}</b>
+                  <small>Order activity</small>
+                </div>
+              </div>
+
+              {user.role === 'farmer' ? (
+                <div className="two-col">
+                  <section className="panel">
+                    <h3><Plus /> Publish a harvest</h3>
+
+                    <form className="form-grid" onSubmit={createListing}>
+                      <Field
+                        label="Listing title"
+                        value={form.title}
+                        set={v => setForm({ ...form, title: v })}
+                        placeholder="e.g. Fresh Nuwara Eliya carrots"
+                        required
+                      />
+
+                      <Field
+                        label="Crop"
+                        value={form.crop}
+                        set={v => setForm({ ...form, crop: v })}
+                        placeholder="e.g. Carrot"
+                        required
+                      />
+
+                      <Field
+                        label="Quantity (kg)"
+                        type="number"
+                        value={form.quantity_kg}
+                        set={v => setForm({ ...form, quantity_kg: v })}
+                        required
+                      />
+
+                      <Field
+                        label="Price per kg (LKR)"
+                        type="number"
+                        value={form.price_per_kg}
+                        set={v => setForm({ ...form, price_per_kg: v })}
+                        required
+                      />
+
+                      <Field
+                        label="Location"
+                        value={form.location}
+                        set={v => setForm({ ...form, location: v })}
+                        placeholder="Town / District"
+                        required
+                      />
+
+                      <Field
+                        label="Image URL (optional)"
+                        value={form.image_url}
+                        set={v => setForm({ ...form, image_url: v })}
+                        placeholder="https://..."
+                      />
+
+                      <label className="field full-field">
+                        Description
+                        <textarea
+                          value={form.description}
+                          onChange={e =>
+                            setForm({ ...form, description: e.target.value })
+                          }
+                        />
+                      </label>
+
+                      <button className="btn btn-green full-field" disabled={busy}>
+                        Publish listing
+                      </button>
+                    </form>
+                  </section>
+
+                  <section className="panel">
+                    <h3><PackageCheck /> Your harvest listings</h3>
+
+                    {listings.map(l => (
+                      <div className="simple-row" key={l.id}>
+                        <div>
+                          <b>{l.title}</b>
+                          <small>{l.crop} · {l.quantity_kg} kg</small>
+                        </div>
+                        <span>{money(l.price_per_kg)}/kg</span>
+                      </div>
+                    ))}
+
+                    {!listings.length && (
+                      <p className="muted">Your listings will appear here.</p>
+                    )}
+                  </section>
+                </div>
+              ) : (
+                <section className="panel">
+                  <h3><ShoppingBasket /> Buyer account</h3>
+                  <p>Browse the marketplace and place orders directly with farmers.</p>
+                  <button
+                    className="btn btn-green"
+                    onClick={() => setPage('market')}
+                  >
+                    Browse harvests
+                  </button>
+                </section>
+              )}
+            </>
+          )}
+        </main>
+      )}
+
+      {/* ORDERS */}
+      {page === 'orders' && (
+        <main className="section page-section">
+          <div className="eyebrow">ORDER MANAGEMENT</div>
+          <h2>Your orders</h2>
+
+          {!user ? (
+            <LoginPrompt open={() => setShowAuth(true)} />
+          ) : user.role === 'admin' ? (
+            <div className="empty">
+              <ShieldCheck size={34} />
+              <h3>Admin account</h3>
+              <p>Use the Admin Dashboard to manage platform users and statistics.</p>
+              <button
+                className="btn btn-green"
+                onClick={() => setPage('dashboard')}
+              >
+                Open Admin Dashboard
+              </button>
+            </div>
+          ) : orders.length ? (
+            <div className="panel table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Harvest</th>
+                    <th>{user.role === 'farmer' ? 'Buyer' : 'Farmer'}</th>
+                    <th>Quantity</th>
+                    <th>Total</th>
+                    <th>Status</th>
+                    {user.role === 'farmer' && <th>Action</th>}
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {orders.map(o => (
+                    <tr key={o.id}>
+                      <td>{o.listing_title}</td>
+                      <td>
+                        {user.role === 'farmer' ? o.buyer_name : o.farmer_name}
+                      </td>
+                      <td>{o.quantity_kg} kg</td>
+                      <td>{money(o.total_price)}</td>
+                      <td><span className="status">{o.status}</span></td>
+
+                      {user.role === 'farmer' && (
+                        <td className="actions-cell">
+                          {o.status === 'pending' && (
+                            <>
+                              <button onClick={() => updateOrder(o.id, 'accepted')}>
+                                Accept
+                              </button>
+                              <button onClick={() => updateOrder(o.id, 'rejected')}>
+                                Reject
+                              </button>
+                            </>
+                          )}
+
+                          {o.status === 'accepted' && (
+                            <button onClick={() => updateOrder(o.id, 'completed')}>
+                              Complete
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="empty">
+              <PackageCheck size={34} />
+              <h3>No orders yet</h3>
+              <p>Your order activity will appear here.</p>
+            </div>
+          )}
+        </main>
+      )}
+
+      {/* PRICE GUIDE */}
+      {page === 'price' && (
+        <main className="section page-section">
+          <div className="eyebrow">HARVESTLINK PRICE GUIDE</div>
+          <h2>Make informed pricing decisions</h2>
+          <p className="muted">
+            Get an indicative estimate to help start a pricing conversation.
+          </p>
+
+          <div className="price-tool panel">
+            <div className="tool-icon"><BrainCircuit size={28} /></div>
+            <h3>Harvest price guide</h3>
+            <p>
+              This first version uses a transparent calculation. It is not
+              trained AI or live market data.
+            </p>
+
+            <form onSubmit={priceCheck} className="form-grid">
+              <Field
+                label="Crop"
+                value={price.crop}
+                set={v => setPrice({ ...price, crop: v })}
+                placeholder="e.g. Pumpkin"
+                required
+              />
+
+              <Field
+                label="Quantity (kg)"
+                type="number"
+                value={price.quantity_kg}
+                set={v => setPrice({ ...price, quantity_kg: v })}
+                required
+              />
+
+              <Field
+                label="Your expected base price (LKR/kg)"
+                type="number"
+                value={price.base_price_lkr}
+                set={v => setPrice({ ...price, base_price_lkr: v })}
+                required
+              />
+
+              <button className="btn btn-green full-field">
+                Estimate price
+              </button>
+            </form>
+
+            {suggestion && (
+              <div className="suggestion">
+                <span>Indicative price per kg</span>
+                <b>{money(suggestion.suggested_price_per_kg)}</b>
+                <p>
+                  Possible range: {money(suggestion.low_estimate)} –{' '}
+                  {money(suggestion.high_estimate)}
+                </p>
+                <small>{suggestion.explanation}</small>
+              </div>
+            )}
+          </div>
+        </main>
+      )}
+
+      <footer>
+        <div className="footer-brand"><Sprout /> HARVESTLINK</div>
+        <p>Connecting harvests to opportunity.</p>
+        <small>© {new Date().getFullYear()} HarvestLink · MVP</small>
+      </footer>
+
+      {/* AUTH MODAL */}
+      {showAuth && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={e =>
+            e.target === e.currentTarget && setShowAuth(false)
+          }
+        >
+          <div className="modal">
+            <button
+              className="modal-close"
+              onClick={() => setShowAuth(false)}
+            >
+              <X />
+            </button>
+
+            <div className="eyebrow">
+              {authMode === 'login' ? 'WELCOME BACK' : 'JOIN HARVESTLINK'}
+            </div>
+
+            <h2>
+              {authMode === 'login' ? 'Sign in' : 'Create your account'}
+            </h2>
+
+            <form onSubmit={submitAuth} className="form-grid">
+              {authMode === 'register' && (
+                <>
+                  <Field
+                    label="Full name"
+                    value={auth.name}
+                    set={v => setAuth({ ...auth, name: v })}
+                    required
+                  />
+
+                  <Field
+                    label="Phone"
+                    value={auth.phone}
+                    set={v => setAuth({ ...auth, phone: v })}
+                  />
+
+                  <Field
+                    label="Location"
+                    value={auth.location}
+                    set={v => setAuth({ ...auth, location: v })}
+                  />
+
+                  <label className="field">
+                    I am a
+                    <select
+                      value={auth.role}
+                      onChange={e =>
+                        setAuth({ ...auth, role: e.target.value })
+                      }
+                    >
+                      <option value="farmer">Farmer</option>
+                      <option value="buyer">Buyer</option>
+                    </select>
+                  </label>
+                </>
+              )}
+
+              <Field
+                label="Email"
+                type="email"
+                value={auth.email}
+                set={v => setAuth({ ...auth, email: v })}
+                required
+              />
+
+              <Field
+                label="Password"
+                type="password"
+                value={auth.password}
+                set={v => setAuth({ ...auth, password: v })}
+                required
+              />
+
+              <button className="btn btn-green full-field" disabled={busy}>
+                {busy
+                  ? 'Please wait…'
+                  : authMode === 'login'
+                    ? 'Sign in'
+                    : 'Create account'}
+              </button>
+            </form>
+
+            <p className="switch-auth">
+              {authMode === 'login'
+                ? "Don't have an account?"
+                : 'Already registered?'}{' '}
+              <button
+                onClick={() =>
+                  setAuthMode(authMode === 'login' ? 'register' : 'login')
+                }
+              >
+                {authMode === 'login' ? 'Register' : 'Sign in'}
+              </button>
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
-function Field({label,value,set,type='text',placeholder='',required=false}){return <label className="field">{label}<input type={type} value={value} placeholder={placeholder} required={required} min={type==='number'?'0.01':undefined} step={type==='number'?'any':undefined} onChange={e=>set(e.target.value)}/></label>}
-function LoginPrompt({open}){return <div className="empty"><LogIn size={34}/><h3>Sign in to continue</h3><p>Create an account to use your HarvestLink dashboard.</p><button className="btn btn-green" onClick={open}>Sign in / Register</button></div>}
-function cropEmoji(crop=''){const s=crop.toLowerCase();if(s.includes('rice'))return'🌾';if(s.includes('tomato'))return'🍅';if(s.includes('banana'))return'🍌';if(s.includes('mango'))return'🥭';if(s.includes('potato'))return'🥔';if(s.includes('carrot'))return'🥕';if(s.includes('coconut'))return'🥥';return'🥬'}
+
+function Field({
+  label, value, set, type = 'text', placeholder = '', required = false
+}) {
+  return (
+    <label className="field">
+      {label}
+      <input
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        required={required}
+        min={type === 'number' ? '0.01' : undefined}
+        step={type === 'number' ? 'any' : undefined}
+        onChange={e => set(e.target.value)}
+      />
+    </label>
+  );
+}
+
+function LoginPrompt({ open }) {
+  return (
+    <div className="empty">
+      <LogIn size={34} />
+      <h3>Sign in to continue</h3>
+      <p>Create an account to use your HarvestLink dashboard.</p>
+      <button className="btn btn-green" onClick={open}>
+        Sign in / Register
+      </button>
+    </div>
+  );
+}
+
+function cropEmoji(crop = '') {
+  const s = crop.toLowerCase();
+
+  if (s.includes('rice')) return '🌾';
+  if (s.includes('tomato')) return '🍅';
+  if (s.includes('banana')) return '🍌';
+  if (s.includes('mango')) return '🥭';
+  if (s.includes('potato')) return '🥔';
+  if (s.includes('carrot')) return '🥕';
+  if (s.includes('coconut')) return '🥥';
+
+  return '🥬';
+}
+
 export default App;
