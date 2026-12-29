@@ -39,7 +39,9 @@ function App() {
 
   const [adminSummary, setAdminSummary] = useState(null);
   const [adminUsers, setAdminUsers] = useState([]);
+  const [adminOrders, setAdminOrders] = useState([]);
   const [adminLoading, setAdminLoading] = useState(false);
+  const [adminOrdersLoading, setAdminOrdersLoading] = useState(false);
 
   const flash = m => {
     setNotice(m);
@@ -101,6 +103,22 @@ function App() {
     }
   }
 
+  // Load all orders only for Admin Orders page
+  async function loadAdminOrders() {
+    if (!user || user.role !== 'admin') return;
+
+    setAdminOrdersLoading(true);
+
+    try {
+      const d = await api('/admin/orders');
+      setAdminOrders(d.orders || []);
+    } catch (e) {
+      flash(e.message);
+    } finally {
+      setAdminOrdersLoading(false);
+    }
+  }
+
   useEffect(() => {
     loadMarket();
   }, []);
@@ -115,12 +133,17 @@ function App() {
     } else {
       setAdminSummary(null);
       setAdminUsers([]);
+      setAdminOrders([]);
     }
   }, [user]);
 
   useEffect(() => {
     if (user?.role === 'admin' && page === 'dashboard') {
       loadAdmin();
+    }
+
+    if (user?.role === 'admin' && page === 'orders') {
+      loadAdminOrders();
     }
   }, [page]);
 
@@ -251,6 +274,7 @@ function App() {
     setPage('market');
     setAdminSummary(null);
     setAdminUsers([]);
+    setAdminOrders([]);
     setOrders([]);
     flash('You have logged out.');
   }
@@ -299,6 +323,7 @@ function App() {
                 if (id === 'market') loadMarket();
                 if (id === 'dashboard' || id === 'orders') loadPrivate();
                 if (id === 'dashboard' && user?.role === 'admin') loadAdmin();
+                if (id === 'orders' && user?.role === 'admin') loadAdminOrders();
               }}
             >
               {label}
@@ -795,22 +820,83 @@ function App() {
       {page === 'orders' && (
         <main className="section page-section">
           <div className="eyebrow">ORDER MANAGEMENT</div>
-          <h2>Your orders</h2>
+          <h2>{user?.role === 'admin' ? 'All Platform Orders' : 'Your orders'}</h2>
 
           {!user ? (
             <LoginPrompt open={() => setShowAuth(true)} />
           ) : user.role === 'admin' ? (
-            <div className="empty">
-              <ShieldCheck size={34} />
-              <h3>Admin account</h3>
-              <p>Use the Admin Dashboard to manage platform users and statistics.</p>
-              <button
-                className="btn btn-green"
-                onClick={() => setPage('dashboard')}
-              >
-                Open Admin Dashboard
-              </button>
-            </div>
+            <section className="panel">
+              <div className="admin-heading">
+                <div>
+                  <h3><ClipboardList size={21} /> All Orders</h3>
+                  <p className="muted">
+                    View orders placed by all buyers and farmers.
+                  </p>
+                </div>
+
+                <button
+                  className="btn btn-outline"
+                  onClick={loadAdminOrders}
+                  disabled={adminOrdersLoading}
+                >
+                  <RefreshCw size={16} /> Refresh
+                </button>
+              </div>
+
+              {adminOrdersLoading ? (
+                <div className="empty">Loading orders...</div>
+              ) : adminOrders.length ? (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Order ID</th>
+                        <th>Crop</th>
+                        <th>Buyer</th>
+                        <th>Buyer Phone</th>
+                        <th>Farmer</th>
+                        <th>Farmer Phone</th>
+                        <th>Quantity</th>
+                        <th>Unit Price</th>
+                        <th>Total</th>
+                        <th>Status</th>
+                        <th>Date</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {adminOrders.map(o => (
+                        <tr key={o.id}>
+                          <td>#{o.id}</td>
+                          <td>{o.crop || o.listing_title || '—'}</td>
+                          <td>{o.buyer_name || '—'}</td>
+                          <td>{o.buyer_phone || '—'}</td>
+                          <td>{o.farmer_name || '—'}</td>
+                          <td>{o.farmer_phone || '—'}</td>
+                          <td>{o.quantity_kg} kg</td>
+                          <td>{money(o.unit_price)}</td>
+                          <td>{money(o.total_price)}</td>
+                          <td>
+                            <span className="status">{o.status}</span>
+                          </td>
+                          <td>
+                            {o.created_at
+                              ? new Date(o.created_at).toLocaleString()
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="empty">
+                  <PackageCheck size={34} />
+                  <h3>No orders found</h3>
+                  <p>Platform orders will appear here when buyers place them.</p>
+                </div>
+              )}
+            </section>
           ) : orders.length ? (
             <div className="panel table-wrap">
               <table>
