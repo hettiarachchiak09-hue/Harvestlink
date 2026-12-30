@@ -1,10 +1,10 @@
-
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Sprout, ShoppingBasket, Leaf, LogIn, LogOut, Plus, Search,
   MapPin, PackageCheck, Tractor, ArrowRight, Menu, X, BrainCircuit,
   Users, Trash2, RefreshCw, ShieldCheck, UserRound, Store,
-  ClipboardList, Phone, MessageCircle, Wallet, Clock, CheckCircle
+  ClipboardList, Activity, Phone, MessageCircle, Wallet, Clock,
+  CheckCircle
 } from 'lucide-react';
 import { api, setSession, clearSession, getUser } from './api';
 
@@ -46,6 +46,9 @@ function App() {
   const [adminUsers, setAdminUsers] = useState([]);
   const [adminOrders, setAdminOrders] = useState([]);
   const [adminPayments, setAdminPayments] = useState([]);
+
+  const [adminActivityLogs, setAdminActivityLogs] = useState([]);
+  const [adminActivityLoading, setAdminActivityLoading] = useState(false);
 
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminOrdersLoading, setAdminOrdersLoading] = useState(false);
@@ -131,6 +134,22 @@ function App() {
       flash(e.message);
     } finally {
       setAdminOrdersLoading(false);
+    }
+  }
+
+  // Admin Activity Logs
+  async function loadAdminActivityLogs() {
+    if (!user || user.role !== 'admin') return;
+
+    setAdminActivityLoading(true);
+
+    try {
+      const d = await api('/admin/activity-logs');
+      setAdminActivityLogs(d.logs || []);
+    } catch (e) {
+      flash(e.message);
+    } finally {
+      setAdminActivityLoading(false);
     }
   }
 
@@ -287,7 +306,7 @@ function App() {
     }
   }
 
-  // Cancel an order: Buyer or Admin
+  // Cancel an order
   async function cancelOrder(id) {
     const reason = window.prompt(
       'Enter the reason for cancelling this order:'
@@ -328,7 +347,7 @@ function App() {
     }
   }
 
-  // Cancel a listing: Farmer
+  // Cancel a listing
   async function cancelListing(id) {
     const reason = window.prompt(
       'Enter the reason for cancelling this listing:'
@@ -380,6 +399,7 @@ function App() {
       setAdminUsers([]);
       setAdminOrders([]);
       setAdminPayments([]);
+      setAdminActivityLogs([]);
     }
   }, [user]);
 
@@ -390,6 +410,10 @@ function App() {
 
     if (user?.role === 'admin' && page === 'orders') {
       loadAdminOrders();
+    }
+
+    if (user?.role === 'admin' && page === 'activity-logs') {
+      loadAdminActivityLogs();
     }
   }, [page]);
 
@@ -538,6 +562,7 @@ function App() {
     setAdminUsers([]);
     setAdminOrders([]);
     setAdminPayments([]);
+    setAdminActivityLogs([]);
     setOrders([]);
     flash('You have logged out.');
   }
@@ -555,6 +580,7 @@ function App() {
     ['market', 'Marketplace'],
     ['dashboard', user?.role === 'admin' ? 'Admin Dashboard' : 'Dashboard'],
     ['orders', 'Orders'],
+    ...(user?.role === 'admin' ? [['activity-logs', 'Activity Logs']] : []),
     ['price', 'Price Guide']
   ];
 
@@ -582,14 +608,21 @@ function App() {
                 setMobileMenu(false);
 
                 if (id === 'market') loadMarket();
+
                 if (id === 'dashboard' || id === 'orders') {
                   loadPrivate();
                 }
+
                 if (id === 'dashboard' && user?.role === 'admin') {
                   loadAdmin();
                 }
+
                 if (id === 'orders' && user?.role === 'admin') {
                   loadAdminOrders();
+                }
+
+                if (id === 'activity-logs' && user?.role === 'admin') {
+                  loadAdminActivityLogs();
                 }
               }}
             >
@@ -853,63 +886,61 @@ function App() {
               {adminLoading && !adminSummary ? (
                 <div className="empty">Loading admin information...</div>
               ) : (
-                <>
-                  <div className="dashboard-cards admin-metrics">
-                    <div className="metric">
-                      <span><Users size={17} /> Total users</span>
-                      <b>{adminSummary?.total_users ?? 0}</b>
-                      <small>Registered accounts</small>
-                    </div>
-
-                    <div className="metric">
-                      <span><Sprout size={17} /> Farmers</span>
-                      <b>{adminSummary?.total_farmers ?? 0}</b>
-                      <small>Farmer accounts</small>
-                    </div>
-
-                    <div className="metric">
-                      <span><UserRound size={17} /> Buyers</span>
-                      <b>{adminSummary?.total_buyers ?? 0}</b>
-                      <small>Buyer accounts</small>
-                    </div>
-
-                    <div className="metric">
-                      <span><Store size={17} /> Listings</span>
-                      <b>{adminSummary?.total_listings ?? 0}</b>
-                      <small>Published harvests</small>
-                    </div>
-
-                    <div className="metric">
-                      <span><ClipboardList size={17} /> Orders</span>
-                      <b>{adminSummary?.total_orders ?? 0}</b>
-                      <small>Platform orders</small>
-                    </div>
-
-                    <div className="metric">
-                      <span><Wallet size={17} /> Buyer fees received</span>
-                      <b>{money(adminSummary?.buyer_fees_received)}</b>
-                      <small>Verified Buyer fees</small>
-                    </div>
-
-                    <div className="metric">
-                      <span><Wallet size={17} /> Farmer fees received</span>
-                      <b>{money(adminSummary?.farmer_fees_received)}</b>
-                      <small>Verified Farmer fees</small>
-                    </div>
-
-                    <div className="metric">
-                      <span><CheckCircle size={17} /> Total fees received</span>
-                      <b>{money(adminSummary?.total_maintenance_fees_received)}</b>
-                      <small>Paid maintenance fees only</small>
-                    </div>
-
-                    <div className="metric">
-                      <span><Clock size={17} /> Pending fees</span>
-                      <b>{money(adminSummary?.total_maintenance_fees_pending)}</b>
-                      <small>Awaiting verification</small>
-                    </div>
+                <div className="dashboard-cards admin-metrics">
+                  <div className="metric">
+                    <span><Users size={17} /> Total users</span>
+                    <b>{adminSummary?.total_users ?? 0}</b>
+                    <small>Registered accounts</small>
                   </div>
-                </>
+
+                  <div className="metric">
+                    <span><Sprout size={17} /> Farmers</span>
+                    <b>{adminSummary?.total_farmers ?? 0}</b>
+                    <small>Farmer accounts</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><UserRound size={17} /> Buyers</span>
+                    <b>{adminSummary?.total_buyers ?? 0}</b>
+                    <small>Buyer accounts</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><Store size={17} /> Listings</span>
+                    <b>{adminSummary?.total_listings ?? 0}</b>
+                    <small>Published harvests</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><ClipboardList size={17} /> Orders</span>
+                    <b>{adminSummary?.total_orders ?? 0}</b>
+                    <small>Platform orders</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><Wallet size={17} /> Buyer fees received</span>
+                    <b>{money(adminSummary?.buyer_fees_received)}</b>
+                    <small>Verified Buyer fees</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><Wallet size={17} /> Farmer fees received</span>
+                    <b>{money(adminSummary?.farmer_fees_received)}</b>
+                    <small>Verified Farmer fees</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><CheckCircle size={17} /> Total fees received</span>
+                    <b>{money(adminSummary?.total_maintenance_fees_received)}</b>
+                    <small>Paid maintenance fees only</small>
+                  </div>
+
+                  <div className="metric">
+                    <span><Clock size={17} /> Pending fees</span>
+                    <b>{money(adminSummary?.total_maintenance_fees_pending)}</b>
+                    <small>Awaiting verification</small>
+                  </div>
+                </div>
               )}
 
               <section className="panel admin-users-panel">
@@ -1282,10 +1313,7 @@ function App() {
                           <td>{money(o.total_price)}</td>
 
                           <td>
-                            <b>
-                              {money(o.buyer_maintenance_fee || o.buyer_fee)}
-                            </b>
-
+                            <b>{money(o.buyer_maintenance_fee || o.buyer_fee)}</b>
                             <small className="status">
                               {o.buyer_maintenance_status || 'pending'}
                             </small>
@@ -1310,10 +1338,7 @@ function App() {
                           </td>
 
                           <td>
-                            <b>
-                              {money(o.farmer_maintenance_fee || o.farmer_fee)}
-                            </b>
-
+                            <b>{money(o.farmer_maintenance_fee || o.farmer_fee)}</b>
                             <small className="status">
                               {o.farmer_maintenance_status || 'pending'}
                             </small>
@@ -1559,7 +1584,6 @@ function App() {
                         )}
                       </td>
 
-                      {/* Farmer order actions */}
                       {user.role === 'farmer' && (
                         <td className="actions-cell">
                           {o.status === 'pending' && (
@@ -1590,7 +1614,6 @@ function App() {
                         </td>
                       )}
 
-                      {/* Farmer confirms Buyer payment */}
                       {user.role === 'farmer' && (
                         <td>
                           {o.buyer_paid_farmer ? (
@@ -1621,7 +1644,6 @@ function App() {
                         </td>
                       )}
 
-                      {/* Buyer Maintenance Fee */}
                       {user.role === 'buyer' && (
                         <td>
                           <b>
@@ -1641,7 +1663,6 @@ function App() {
                         </td>
                       )}
 
-                      {/* Farmer Maintenance Fee */}
                       {user.role === 'farmer' && (
                         <td>
                           <b>
@@ -1675,7 +1696,6 @@ function App() {
                         </td>
                       )}
 
-                      {/* Buyer reports direct payment */}
                       {user.role === 'buyer' && (
                         <td>
                           {o.buyer_paid_farmer ? (
@@ -1704,7 +1724,6 @@ function App() {
                         </td>
                       )}
 
-                      {/* Buyer cancellation */}
                       {user.role === 'buyer' && (
                         <td>
                           {['pending', 'accepted'].includes(o.status) &&
@@ -1745,6 +1764,107 @@ function App() {
               <h3>No orders yet</h3>
               <p>Your order activity will appear here.</p>
             </div>
+          )}
+        </main>
+      )}
+
+      {/* ACTIVITY LOGS */}
+      {page === 'activity-logs' && (
+        <main className="section page-section">
+          <div className="eyebrow">PLATFORM SECURITY & AUDIT</div>
+
+          <h2>Activity Logs</h2>
+
+          {!user ? (
+            <LoginPrompt open={() => setShowAuth(true)} />
+          ) : user.role !== 'admin' ? (
+            <div className="empty">
+              <ShieldCheck size={34} />
+              <h3>Access Restricted</h3>
+              <p>Only administrators can view Activity Logs.</p>
+            </div>
+          ) : (
+            <section className="panel">
+              <div className="admin-heading">
+                <div>
+                  <h3>
+                    <Activity size={21} /> Platform Activity History
+                  </h3>
+                  <p className="muted">
+                    Monitor important actions performed on HarvestLink.
+                  </p>
+                </div>
+
+                <button
+                  className="btn btn-outline"
+                  onClick={loadAdminActivityLogs}
+                  disabled={adminActivityLoading}
+                >
+                  <RefreshCw size={16} /> Refresh
+                </button>
+              </div>
+
+              <div className="admin-heading">
+                <span className="status">
+                  {adminActivityLogs.length} Records
+                </span>
+              </div>
+
+              {adminActivityLoading ? (
+                <div className="empty">Loading activity logs...</div>
+              ) : adminActivityLogs.length ? (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Date & Time</th>
+                        <th>User</th>
+                        <th>Role</th>
+                        <th>Action</th>
+                        <th>Description</th>
+                        <th>Order ID</th>
+                        <th>Listing ID</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {adminActivityLogs.map(log => (
+                        <tr key={log.id}>
+                          <td>
+                            {log.created_at
+                              ? new Date(log.created_at).toLocaleString()
+                              : '—'}
+                          </td>
+                          <td>{log.actor_name || 'Unknown'}</td>
+                          <td>
+                            <span className="status">
+                              {log.actor_role || '—'}
+                            </span>
+                          </td>
+                          <td>
+                            <span className="status">
+                              {log.action || '—'}
+                            </span>
+                          </td>
+                          <td>{log.description || '—'}</td>
+                          <td>{log.order_id ? `#${log.order_id}` : '—'}</td>
+                          <td>{log.listing_id ? `#${log.listing_id}` : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="empty">
+                  <Activity size={34} />
+                  <h3>No Activity Logs Found</h3>
+                  <p>
+                    Platform activities will appear here when users perform
+                    supported actions.
+                  </p>
+                </div>
+              )}
+            </section>
           )}
         </main>
       )}
