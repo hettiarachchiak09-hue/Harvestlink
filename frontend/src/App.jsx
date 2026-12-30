@@ -216,6 +216,75 @@ function App() {
     }
   }
 
+  // Cancel an order: Buyer or Admin
+  async function cancelOrder(id) {
+    const reason = window.prompt('Enter the reason for cancelling this order:');
+
+    if (reason === null) return;
+
+    if (!reason.trim()) {
+      flash('Please enter a cancellation reason.');
+      return;
+    }
+
+    if (!window.confirm('Are you sure you want to cancel this order?')) return;
+
+    setBusy(true);
+
+    try {
+      const result = await api(`/orders/${id}/cancel`, {
+        method: 'PATCH',
+        body: JSON.stringify({ reason: reason.trim() })
+      });
+
+      flash(result.message || 'Order cancelled successfully.');
+
+      await Promise.all([
+        loadPrivate(),
+        loadMarket(),
+        user?.role === 'admin' ? loadAdminOrders() : Promise.resolve()
+      ]);
+    } catch (e) {
+      flash(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Cancel a listing: Farmer
+  async function cancelListing(id) {
+    const reason = window.prompt('Enter the reason for cancelling this listing:');
+
+    if (reason === null) return;
+
+    if (!reason.trim()) {
+      flash('Please enter a cancellation reason.');
+      return;
+    }
+
+    if (!window.confirm('Are you sure you want to cancel this listing?')) return;
+
+    setBusy(true);
+
+    try {
+      const result = await api(`/listings/${id}/cancel`, {
+        method: 'PATCH',
+        body: JSON.stringify({ reason: reason.trim() })
+      });
+
+      flash(result.message || 'Listing cancelled successfully.');
+
+      await Promise.all([
+        loadPrivate(),
+        loadMarket()
+      ]);
+    } catch (e) {
+      flash(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     loadMarket();
   }, []);
@@ -393,14 +462,10 @@ function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <a
-          className="brand"
-          href="#"
-          onClick={e => {
-            e.preventDefault();
-            setPage('market');
-          }}
-        >
+        <a className="brand" href="#" onClick={e => {
+          e.preventDefault();
+          setPage('market');
+        }}>
           <span className="brandmark"><Sprout size={23} /></span>
           <span>
             harvest<span className="brandlight">link</span>
@@ -431,26 +496,18 @@ function App() {
         <div className="head-actions">
           {user ? (
             <>
-              <span className="user-chip">
-                {user.name} · {user.role}
-              </span>
+              <span className="user-chip">{user.name} · {user.role}</span>
               <button className="iconbtn" onClick={logout} title="Log out">
                 <LogOut size={18} />
               </button>
             </>
           ) : (
-            <button
-              className="btn btn-dark btn-small"
-              onClick={() => setShowAuth(true)}
-            >
+            <button className="btn btn-dark btn-small" onClick={() => setShowAuth(true)}>
               <LogIn size={16} /> Sign in
             </button>
           )}
 
-          <button
-            className="iconbtn mobile-toggle"
-            onClick={() => setMobileMenu(!mobileMenu)}
-          >
+          <button className="iconbtn mobile-toggle" onClick={() => setMobileMenu(!mobileMenu)}>
             {mobileMenu ? <X /> : <Menu />}
           </button>
         </div>
@@ -476,22 +533,14 @@ function App() {
               <div className="hero-actions">
                 <button
                   className="btn btn-lime"
-                  onClick={() =>
-                    user?.role === 'farmer'
-                      ? setPage('dashboard')
-                      : setShowAuth(true)
-                  }
+                  onClick={() => user?.role === 'farmer' ? setPage('dashboard') : setShowAuth(true)}
                 >
                   Start selling <ArrowRight size={17} />
                 </button>
 
                 <button
                   className="btn btn-outline"
-                  onClick={() =>
-                    document.getElementById('market')?.scrollIntoView({
-                      behavior: 'smooth'
-                    })
-                  }
+                  onClick={() => document.getElementById('market')?.scrollIntoView({ behavior: 'smooth' })}
                 >
                   Explore produce
                 </button>
@@ -511,10 +560,7 @@ function App() {
               <div className="field field3"></div>
               <div className="produce-card">
                 <span>🌾</span>
-                <div>
-                  <b>Local harvests</b>
-                  <small>Fresh from the farm</small>
-                </div>
+                <div><b>Local harvests</b><small>Fresh from the farm</small></div>
                 <Leaf />
               </div>
             </div>
@@ -567,9 +613,7 @@ function App() {
                         <b>{money(l.price_per_kg)}</b>
                         <small>per kg</small>
                       </div>
-                      <span>
-                        {Number(l.quantity_kg).toLocaleString()} kg available
-                      </span>
+                      <span>{Number(l.quantity_kg).toLocaleString()} kg available</span>
                     </div>
 
                     {user?.role === 'buyer' ? (
@@ -577,12 +621,8 @@ function App() {
                         <div className="seller-note">
                           <span>Farmer: {l.farmer_name}</span>
                           {l.farmer_phone ? (
-                            <a
-                              href={`tel:${l.farmer_phone}`}
-                              className="farmer-phone"
-                            >
-                              <Phone size={15} />
-                              Call Farmer: {l.farmer_phone}
+                            <a href={`tel:${l.farmer_phone}`} className="farmer-phone">
+                              <Phone size={15} /> Call Farmer: {l.farmer_phone}
                             </a>
                           ) : (
                             <span>Phone number not provided</span>
@@ -595,33 +635,19 @@ function App() {
                             min="1"
                             max={l.quantity_kg}
                             value={orderQty[l.id] || 1}
-                            onChange={e =>
-                              setOrderQty({
-                                ...orderQty,
-                                [l.id]: e.target.value
-                              })
-                            }
+                            onChange={e => setOrderQty({ ...orderQty, [l.id]: e.target.value })}
                           />
-                          <button
-                            className="btn btn-dark"
-                            disabled={busy}
-                            onClick={() => placeOrder(l)}
-                          >
+                          <button className="btn btn-dark" disabled={busy} onClick={() => placeOrder(l)}>
                             Order
                           </button>
                         </div>
                       </>
                     ) : !user ? (
-                      <button
-                        className="btn btn-dark full"
-                        onClick={() => setShowAuth(true)}
-                      >
+                      <button className="btn btn-dark full" onClick={() => setShowAuth(true)}>
                         Sign in to order
                       </button>
                     ) : (
-                      <div className="seller-note">
-                        Listed by {l.farmer_name}
-                      </div>
+                      <div className="seller-note">Listed by {l.farmer_name}</div>
                     )}
                   </div>
                 </article>
@@ -632,10 +658,7 @@ function App() {
               <div className="empty">
                 <ShoppingBasket size={34} />
                 <h3>No harvests found yet</h3>
-                <p>
-                  Try another search, or sign in as a farmer to publish the
-                  first listing.
-                </p>
+                <p>Try another search, or sign in as a farmer to publish the first listing.</p>
               </div>
             )}
           </main>
@@ -648,17 +671,13 @@ function App() {
             {user?.role === 'admin' ? 'ADMINISTRATION' : 'YOUR WORKSPACE'}
           </div>
 
-          <h2>
-            {user?.role === 'admin' ? 'Admin Dashboard' : 'Dashboard'}
-          </h2>
+          <h2>{user?.role === 'admin' ? 'Admin Dashboard' : 'Dashboard'}</h2>
 
           {!user ? (
             <LoginPrompt open={() => setShowAuth(true)} />
           ) : user.role === 'admin' ? (
             <>
-              <p className="muted">
-                Welcome back, {user.name}. Manage your HarvestLink platform.
-              </p>
+              <p className="muted">Welcome back, {user.name}. Manage your HarvestLink platform.</p>
 
               <div className="admin-heading">
                 <div>
@@ -666,11 +685,7 @@ function App() {
                   <p className="muted">Live information from your database.</p>
                 </div>
 
-                <button
-                  className="btn btn-outline"
-                  onClick={loadAdmin}
-                  disabled={adminLoading}
-                >
+                <button className="btn btn-outline" onClick={loadAdmin} disabled={adminLoading}>
                   <RefreshCw size={16} /> Refresh
                 </button>
               </div>
@@ -684,25 +699,21 @@ function App() {
                     <b>{adminSummary?.total_users ?? 0}</b>
                     <small>Registered accounts</small>
                   </div>
-
                   <div className="metric">
                     <span><Sprout size={17} /> Farmers</span>
                     <b>{adminSummary?.total_farmers ?? 0}</b>
                     <small>Farmer accounts</small>
                   </div>
-
                   <div className="metric">
                     <span><UserRound size={17} /> Buyers</span>
                     <b>{adminSummary?.total_buyers ?? 0}</b>
                     <small>Buyer accounts</small>
                   </div>
-
                   <div className="metric">
                     <span><Store size={17} /> Listings</span>
                     <b>{adminSummary?.total_listings ?? 0}</b>
                     <small>Published harvests</small>
                   </div>
-
                   <div className="metric">
                     <span><ClipboardList size={17} /> Orders</span>
                     <b>{adminSummary?.total_orders ?? 0}</b>
@@ -715,14 +726,9 @@ function App() {
                 <div className="admin-heading">
                   <div>
                     <h3><Users size={21} /> User Management</h3>
-                    <p className="muted">
-                      View and manage registered platform users.
-                    </p>
+                    <p className="muted">View and manage registered platform users.</p>
                   </div>
-
-                  <span className="status">
-                    {adminUsers.length} Users
-                  </span>
+                  <span className="status">{adminUsers.length} Users</span>
                 </div>
 
                 {adminLoading ? (
@@ -732,16 +738,10 @@ function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>ID</th>
-                          <th>Name</th>
-                          <th>Email</th>
-                          <th>Phone</th>
-                          <th>Role</th>
-                          <th>Location</th>
-                          <th>Action</th>
+                          <th>ID</th><th>Name</th><th>Email</th><th>Phone</th>
+                          <th>Role</th><th>Location</th><th>Action</th>
                         </tr>
                       </thead>
-
                       <tbody>
                         {adminUsers.map(u => (
                           <tr key={u.id}>
@@ -772,8 +772,7 @@ function App() {
                   </div>
                 ) : (
                   <div className="empty">
-                    <Users size={34} />
-                    <h3>No users found</h3>
+                    <Users size={34} /><h3>No users found</h3>
                     <p>Registered users will appear here.</p>
                   </div>
                 )}
@@ -781,26 +780,20 @@ function App() {
             </>
           ) : (
             <>
-              <p className="muted">
-                Welcome back, {user.name}. Manage your HarvestLink activity.
-              </p>
+              <p className="muted">Welcome back, {user.name}. Manage your HarvestLink activity.</p>
 
               <div className="dashboard-cards">
                 <div className="metric">
-                  <span>Account type</span>
-                  <b>{user.role}</b>
+                  <span>Account type</span><b>{user.role}</b>
                   <small>{user.location || 'Location not added'}</small>
                 </div>
-
                 <div className="metric">
                   <span>My listings</span>
                   <b>{user.role === 'farmer' ? listings.length : '—'}</b>
-                  <small>Available harvests</small>
+                  <small>My harvest listings</small>
                 </div>
-
                 <div className="metric">
-                  <span>My orders</span>
-                  <b>{orders.length}</b>
+                  <span>My orders</span><b>{orders.length}</b>
                   <small>Order activity</small>
                 </div>
               </div>
@@ -811,66 +804,19 @@ function App() {
                     <h3><Plus /> Publish a harvest</h3>
 
                     <form className="form-grid" onSubmit={createListing}>
-                      <Field
-                        label="Listing title"
-                        value={form.title}
-                        set={v => setForm({ ...form, title: v })}
-                        placeholder="e.g. Fresh Nuwara Eliya carrots"
-                        required
-                      />
-
-                      <Field
-                        label="Crop"
-                        value={form.crop}
-                        set={v => setForm({ ...form, crop: v })}
-                        placeholder="e.g. Carrot"
-                        required
-                      />
-
-                      <Field
-                        label="Quantity (kg)"
-                        type="number"
-                        value={form.quantity_kg}
-                        set={v => setForm({ ...form, quantity_kg: v })}
-                        required
-                      />
-
-                      <Field
-                        label="Price per kg (LKR)"
-                        type="number"
-                        value={form.price_per_kg}
-                        set={v => setForm({ ...form, price_per_kg: v })}
-                        required
-                      />
-
-                      <Field
-                        label="Location"
-                        value={form.location}
-                        set={v => setForm({ ...form, location: v })}
-                        placeholder="Town / District"
-                        required
-                      />
-
-                      <Field
-                        label="Image URL (optional)"
-                        value={form.image_url}
-                        set={v => setForm({ ...form, image_url: v })}
-                        placeholder="https://..."
-                      />
+                      <Field label="Listing title" value={form.title} set={v => setForm({ ...form, title: v })} placeholder="e.g. Fresh Nuwara Eliya carrots" required />
+                      <Field label="Crop" value={form.crop} set={v => setForm({ ...form, crop: v })} placeholder="e.g. Carrot" required />
+                      <Field label="Quantity (kg)" type="number" value={form.quantity_kg} set={v => setForm({ ...form, quantity_kg: v })} required />
+                      <Field label="Price per kg (LKR)" type="number" value={form.price_per_kg} set={v => setForm({ ...form, price_per_kg: v })} required />
+                      <Field label="Location" value={form.location} set={v => setForm({ ...form, location: v })} placeholder="Town / District" required />
+                      <Field label="Image URL (optional)" value={form.image_url} set={v => setForm({ ...form, image_url: v })} placeholder="https://..." />
 
                       <label className="field full-field">
                         Description
-                        <textarea
-                          value={form.description}
-                          onChange={e =>
-                            setForm({ ...form, description: e.target.value })
-                          }
-                        />
+                        <textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
                       </label>
 
-                      <button className="btn btn-green full-field" disabled={busy}>
-                        Publish listing
-                      </button>
+                      <button className="btn btn-green full-field" disabled={busy}>Publish listing</button>
                     </form>
                   </section>
 
@@ -882,24 +828,41 @@ function App() {
                         <div>
                           <b>{l.title}</b>
                           <small>{l.crop} · {l.quantity_kg} kg</small>
+                          <small>Status: {l.status}</small>
+                          {l.status === 'cancelled' && l.cancellation_reason && (
+                            <small>Reason: {l.cancellation_reason}</small>
+                          )}
                         </div>
-                        <span>{money(l.price_per_kg)}/kg</span>
+
+                        <div>
+                          <span>{money(l.price_per_kg)}/kg</span>
+
+                          {l.status === 'available' && (
+                            <button
+                              className="btn btn-small"
+                              style={{ marginTop: '8px', background: '#b42318', color: 'white' }}
+                              disabled={busy}
+                              onClick={() => cancelListing(l.id)}
+                            >
+                              Cancel Listing
+                            </button>
+                          )}
+
+                          {l.status === 'cancelled' && (
+                            <span className="status">Cancelled</span>
+                          )}
+                        </div>
                       </div>
                     ))}
 
-                    {!listings.length && (
-                      <p className="muted">Your listings will appear here.</p>
-                    )}
+                    {!listings.length && <p className="muted">Your listings will appear here.</p>}
                   </section>
                 </div>
               ) : (
                 <section className="panel">
                   <h3><ShoppingBasket /> Buyer account</h3>
                   <p>Browse the marketplace and place orders directly with farmers.</p>
-                  <button
-                    className="btn btn-green"
-                    onClick={() => setPage('market')}
-                  >
+                  <button className="btn btn-green" onClick={() => setPage('market')}>
                     Browse harvests
                   </button>
                 </section>
@@ -921,16 +884,10 @@ function App() {
               <div className="admin-heading">
                 <div>
                   <h3><ClipboardList size={21} /> All Orders & Maintenance Fees</h3>
-                  <p className="muted">
-                    Manage buyer and farmer App Maintenance Fees separately.
-                  </p>
+                  <p className="muted">Manage buyer and farmer App Maintenance Fees separately.</p>
                 </div>
 
-                <button
-                  className="btn btn-outline"
-                  onClick={loadAdminOrders}
-                  disabled={adminOrdersLoading}
-                >
+                <button className="btn btn-outline" onClick={loadAdminOrders} disabled={adminOrdersLoading}>
                   <RefreshCw size={16} /> Refresh
                 </button>
               </div>
@@ -939,35 +896,21 @@ function App() {
                 <div className="dashboard-cards admin-metrics">
                   <div className="metric">
                     <span><Wallet size={17} /> Buyer fees paid</span>
-                    <b>
-                      {money(adminOrders
-                        .filter(o => o.buyer_maintenance_status === 'paid')
-                        .reduce((sum, o) => sum + Number(o.buyer_fee || 0), 0))}
-                    </b>
+                    <b>{money(adminOrders.filter(o => o.buyer_maintenance_status === 'paid').reduce((sum, o) => sum + Number(o.buyer_fee || 0), 0))}</b>
                     <small>Buyer maintenance fees</small>
                   </div>
-
                   <div className="metric">
                     <span><Wallet size={17} /> Farmer fees paid</span>
-                    <b>
-                      {money(adminOrders
-                        .filter(o => o.farmer_maintenance_status === 'paid')
-                        .reduce((sum, o) => sum + Number(o.farmer_fee || 0), 0))}
-                    </b>
+                    <b>{money(adminOrders.filter(o => o.farmer_maintenance_status === 'paid').reduce((sum, o) => sum + Number(o.farmer_fee || 0), 0))}</b>
                     <small>Farmer maintenance fees</small>
                   </div>
-
                   <div className="metric">
                     <span><Wallet size={17} /> Total fees received</span>
-                    <b>
-                      {money(adminOrders.reduce((sum, o) => {
-                        const buyer = o.buyer_maintenance_status === 'paid'
-                          ? Number(o.buyer_fee || 0) : 0;
-                        const farmer = o.farmer_maintenance_status === 'paid'
-                          ? Number(o.farmer_fee || 0) : 0;
-                        return sum + buyer + farmer;
-                      }, 0))}
-                    </b>
+                    <b>{money(adminOrders.reduce((sum, o) => {
+                      const buyer = o.buyer_maintenance_status === 'paid' ? Number(o.buyer_fee || 0) : 0;
+                      const farmer = o.farmer_maintenance_status === 'paid' ? Number(o.farmer_fee || 0) : 0;
+                      return sum + buyer + farmer;
+                    }, 0))}</b>
                     <small>Confirmed maintenance income</small>
                   </div>
                 </div>
@@ -980,20 +923,10 @@ function App() {
                   <table>
                     <thead>
                       <tr>
-                        <th>Order ID</th>
-                        <th>Crop</th>
-                        <th>Buyer</th>
-                        <th>Buyer Phone</th>
-                        <th>Farmer</th>
-                        <th>Farmer Phone</th>
-                        <th>Quantity</th>
-                        <th>Order Total</th>
-                        <th>Buyer Fee 5%</th>
-                        <th>Farmer Fee 5%</th>
-                        <th>Buyer Payment</th>
-                        <th>WhatsApp</th>
-                        <th>Order Status</th>
-                        <th>Date</th>
+                        <th>Order ID</th><th>Crop</th><th>Buyer</th><th>Buyer Phone</th>
+                        <th>Farmer</th><th>Farmer Phone</th><th>Quantity</th><th>Order Total</th>
+                        <th>Buyer Fee 5%</th><th>Farmer Fee 5%</th><th>Buyer Payment</th>
+                        <th>WhatsApp</th><th>Order Status</th><th>Date</th><th>Admin Action</th>
                       </tr>
                     </thead>
 
@@ -1011,101 +944,52 @@ function App() {
 
                           <td>
                             <b>{money(o.buyer_fee)}</b>
-                            <small className="status">
-                              {o.buyer_maintenance_status || 'pending'}
-                            </small>
-                            <button
-                              className="btn btn-green btn-small"
-                              disabled={o.buyer_maintenance_status === 'paid'}
-                              onClick={() => markMaintenancePaid(o.id, 'buyer')}
-                            >
-                              {o.buyer_maintenance_status === 'paid'
-                                ? 'Paid'
-                                : 'Mark Paid'}
+                            <small className="status">{o.buyer_maintenance_status || 'pending'}</small>
+                            <button className="btn btn-green btn-small" disabled={o.buyer_maintenance_status === 'paid'} onClick={() => markMaintenancePaid(o.id, 'buyer')}>
+                              {o.buyer_maintenance_status === 'paid' ? 'Paid' : 'Mark Paid'}
                             </button>
                           </td>
 
                           <td>
                             <b>{money(o.farmer_fee)}</b>
-                            <small className="status">
-                              {o.farmer_maintenance_status || 'pending'}
-                            </small>
-                            <button
-                              className="btn btn-green btn-small"
-                              disabled={o.farmer_maintenance_status === 'paid'}
-                              onClick={() => markMaintenancePaid(o.id, 'farmer')}
-                            >
-                              {o.farmer_maintenance_status === 'paid'
-                                ? 'Paid'
-                                : 'Mark Paid'}
+                            <small className="status">{o.farmer_maintenance_status || 'pending'}</small>
+                            <button className="btn btn-green btn-small" disabled={o.farmer_maintenance_status === 'paid'} onClick={() => markMaintenancePaid(o.id, 'farmer')}>
+                              {o.farmer_maintenance_status === 'paid' ? 'Paid' : 'Mark Paid'}
                             </button>
                           </td>
 
                           <td>
-                            {o.buyer_paid_farmer ? (
-                              <span className="status">Received</span>
-                            ) : (
-                              <span className="status">Not confirmed</span>
-                            )}
+                            {o.buyer_paid_farmer ? <span className="status">Received</span> : <span className="status">Not confirmed</span>}
                           </td>
 
                           <td>
-                            <div style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '8px',
-                              minWidth: '105px'
-                            }}>
-                              <button
-                                type="button"
-                                onClick={() => messageBuyer(o)}
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  gap: '6px',
-                                  width: '100%',
-                                  padding: '10px 12px',
-                                  border: 'none',
-                                  borderRadius: '7px',
-                                  backgroundColor: '#176b45',
-                                  color: '#ffffff',
-                                  fontWeight: 700,
-                                  cursor: 'pointer'
-                                }}
-                              >
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '105px' }}>
+                              <button type="button" onClick={() => messageBuyer(o)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: '100%', padding: '10px 12px', border: 'none', borderRadius: '7px', backgroundColor: '#176b45', color: '#ffffff', fontWeight: 700, cursor: 'pointer' }}>
                                 <MessageCircle size={14} /> Buyer
                               </button>
-
-                              <button
-                                type="button"
-                                onClick={() => messageFarmer(o)}
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  gap: '6px',
-                                  width: '100%',
-                                  padding: '10px 12px',
-                                  border: 'none',
-                                  borderRadius: '7px',
-                                  backgroundColor: '#176b45',
-                                  color: '#ffffff',
-                                  fontWeight: 700,
-                                  cursor: 'pointer'
-                                }}
-                              >
+                              <button type="button" onClick={() => messageFarmer(o)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: '100%', padding: '10px 12px', border: 'none', borderRadius: '7px', backgroundColor: '#176b45', color: '#ffffff', fontWeight: 700, cursor: 'pointer' }}>
                                 <MessageCircle size={14} /> Farmer
                               </button>
                             </div>
                           </td>
 
-                          <td><span className="status">{o.status}</span></td>
+                          <td>
+                            <span className="status">{o.status}</span>
+                            {o.status === 'cancelled' && o.cancellation_reason && (
+                              <small>{o.cancellation_reason}</small>
+                            )}
+                          </td>
+
+                          <td>{o.created_at ? new Date(o.created_at).toLocaleString() : '—'}</td>
 
                           <td>
-                            {o.created_at
-                              ? new Date(o.created_at).toLocaleString()
-                              : '—'}
+                            {o.status !== 'cancelled' ? (
+                              <button className="btn btn-small" style={{ background: '#b42318', color: 'white' }} disabled={busy} onClick={() => cancelOrder(o.id)}>
+                                Admin Cancel
+                              </button>
+                            ) : (
+                              <span className="status">Cancelled</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -1127,11 +1011,10 @@ function App() {
                   <tr>
                     <th>Harvest</th>
                     <th>{user.role === 'farmer' ? 'Buyer' : 'Farmer'}</th>
-                    <th>Quantity</th>
-                    <th>Total</th>
-                    <th>Status</th>
+                    <th>Quantity</th><th>Total</th><th>Status</th>
                     {user.role === 'farmer' && <th>Action</th>}
                     {user.role === 'farmer' && <th>Buyer Payment</th>}
+                    {user.role === 'buyer' && <th>Cancellation</th>}
                   </tr>
                 </thead>
 
@@ -1139,30 +1022,27 @@ function App() {
                   {orders.map(o => (
                     <tr key={o.id}>
                       <td>{o.listing_title}</td>
-                      <td>
-                        {user.role === 'farmer' ? o.buyer_name : o.farmer_name}
-                      </td>
+                      <td>{user.role === 'farmer' ? o.buyer_name : o.farmer_name}</td>
                       <td>{o.quantity_kg} kg</td>
                       <td>{money(o.total_price)}</td>
-                      <td><span className="status">{o.status}</span></td>
+                      <td>
+                        <span className="status">{o.status}</span>
+                        {o.status === 'cancelled' && o.cancellation_reason && (
+                          <small>Reason: {o.cancellation_reason}</small>
+                        )}
+                      </td>
 
                       {user.role === 'farmer' && (
                         <td className="actions-cell">
                           {o.status === 'pending' && (
                             <>
-                              <button onClick={() => updateOrder(o.id, 'accepted')}>
-                                Accept
-                              </button>
-                              <button onClick={() => updateOrder(o.id, 'rejected')}>
-                                Reject
-                              </button>
+                              <button onClick={() => updateOrder(o.id, 'accepted')}>Accept</button>
+                              <button onClick={() => updateOrder(o.id, 'rejected')}>Reject</button>
                             </>
                           )}
 
                           {o.status === 'accepted' && (
-                            <button onClick={() => updateOrder(o.id, 'completed')}>
-                              Complete
-                            </button>
+                            <button onClick={() => updateOrder(o.id, 'completed')}>Complete</button>
                           )}
                         </td>
                       )}
@@ -1172,13 +1052,32 @@ function App() {
                           {o.buyer_paid_farmer ? (
                             <span className="status">Payment Received</span>
                           ) : (
-                            <button
-                              className="btn btn-green btn-small"
-                              onClick={() => confirmBuyerPayment(o.id)}
-                            >
+                            <button className="btn btn-green btn-small" onClick={() => confirmBuyerPayment(o.id)}>
                               Buyer Payment Received
                             </button>
                           )}
+                        </td>
+                      )}
+
+                      {user.role === 'buyer' && (
+                        <td>
+                          {['pending', 'accepted'].includes(o.status) &&
+                            !o.buyer_paid_farmer &&
+                            o.created_at &&
+                            (Date.now() - new Date(o.created_at).getTime()) <= 7200000 ? (
+                              <button
+                                className="btn btn-small"
+                                style={{ background: '#b42318', color: 'white' }}
+                                disabled={busy}
+                                onClick={() => cancelOrder(o.id)}
+                              >
+                                Cancel Order
+                              </button>
+                            ) : (
+                              <span className="muted">
+                                {o.status === 'cancelled' ? 'Cancelled' : 'Cancellation unavailable'}
+                              </span>
+                            )}
                         </td>
                       )}
                     </tr>
@@ -1200,56 +1099,25 @@ function App() {
         <main className="section page-section">
           <div className="eyebrow">HARVESTLINK PRICE GUIDE</div>
           <h2>Make informed pricing decisions</h2>
-          <p className="muted">
-            Get an indicative estimate to help start a pricing conversation.
-          </p>
+          <p className="muted">Get an indicative estimate to help start a pricing conversation.</p>
 
           <div className="price-tool panel">
             <div className="tool-icon"><BrainCircuit size={28} /></div>
             <h3>Harvest price guide</h3>
-            <p>
-              This first version uses a transparent calculation. It is not
-              trained AI or live market data.
-            </p>
+            <p>This first version uses a transparent calculation. It is not trained AI or live market data.</p>
 
             <form onSubmit={priceCheck} className="form-grid">
-              <Field
-                label="Crop"
-                value={price.crop}
-                set={v => setPrice({ ...price, crop: v })}
-                placeholder="e.g. Pumpkin"
-                required
-              />
-
-              <Field
-                label="Quantity (kg)"
-                type="number"
-                value={price.quantity_kg}
-                set={v => setPrice({ ...price, quantity_kg: v })}
-                required
-              />
-
-              <Field
-                label="Your expected base price (LKR/kg)"
-                type="number"
-                value={price.base_price_lkr}
-                set={v => setPrice({ ...price, base_price_lkr: v })}
-                required
-              />
-
-              <button className="btn btn-green full-field">
-                Estimate price
-              </button>
+              <Field label="Crop" value={price.crop} set={v => setPrice({ ...price, crop: v })} placeholder="e.g. Pumpkin" required />
+              <Field label="Quantity (kg)" type="number" value={price.quantity_kg} set={v => setPrice({ ...price, quantity_kg: v })} required />
+              <Field label="Your expected base price (LKR/kg)" type="number" value={price.base_price_lkr} set={v => setPrice({ ...price, base_price_lkr: v })} required />
+              <button className="btn btn-green full-field">Estimate price</button>
             </form>
 
             {suggestion && (
               <div className="suggestion">
                 <span>Indicative price per kg</span>
                 <b>{money(suggestion.suggested_price_per_kg)}</b>
-                <p>
-                  Possible range: {money(suggestion.low_estimate)} –{' '}
-                  {money(suggestion.high_estimate)}
-                </p>
+                <p>Possible range: {money(suggestion.low_estimate)} – {money(suggestion.high_estimate)}</p>
                 <small>{suggestion.explanation}</small>
               </div>
             )}
@@ -1264,58 +1132,23 @@ function App() {
       </footer>
 
       {showAuth && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={e =>
-            e.target === e.currentTarget && setShowAuth(false)
-          }
-        >
+        <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && setShowAuth(false)}>
           <div className="modal">
-            <button
-              className="modal-close"
-              onClick={() => setShowAuth(false)}
-            >
-              <X />
-            </button>
+            <button className="modal-close" onClick={() => setShowAuth(false)}><X /></button>
 
-            <div className="eyebrow">
-              {authMode === 'login' ? 'WELCOME BACK' : 'JOIN HARVESTLINK'}
-            </div>
-
-            <h2>
-              {authMode === 'login' ? 'Sign in' : 'Create your account'}
-            </h2>
+            <div className="eyebrow">{authMode === 'login' ? 'WELCOME BACK' : 'JOIN HARVESTLINK'}</div>
+            <h2>{authMode === 'login' ? 'Sign in' : 'Create your account'}</h2>
 
             <form onSubmit={submitAuth} className="form-grid">
               {authMode === 'register' && (
                 <>
-                  <Field
-                    label="Full name"
-                    value={auth.name}
-                    set={v => setAuth({ ...auth, name: v })}
-                    required
-                  />
-
-                  <Field
-                    label="Phone"
-                    value={auth.phone}
-                    set={v => setAuth({ ...auth, phone: v })}
-                  />
-
-                  <Field
-                    label="Location"
-                    value={auth.location}
-                    set={v => setAuth({ ...auth, location: v })}
-                  />
+                  <Field label="Full name" value={auth.name} set={v => setAuth({ ...auth, name: v })} required />
+                  <Field label="Phone" value={auth.phone} set={v => setAuth({ ...auth, phone: v })} />
+                  <Field label="Location" value={auth.location} set={v => setAuth({ ...auth, location: v })} />
 
                   <label className="field">
                     I am a
-                    <select
-                      value={auth.role}
-                      onChange={e =>
-                        setAuth({ ...auth, role: e.target.value })
-                      }
-                    >
+                    <select value={auth.role} onChange={e => setAuth({ ...auth, role: e.target.value })}>
                       <option value="farmer">Farmer</option>
                       <option value="buyer">Buyer</option>
                     </select>
@@ -1323,40 +1156,17 @@ function App() {
                 </>
               )}
 
-              <Field
-                label="Email"
-                type="email"
-                value={auth.email}
-                set={v => setAuth({ ...auth, email: v })}
-                required
-              />
-
-              <Field
-                label="Password"
-                type="password"
-                value={auth.password}
-                set={v => setAuth({ ...auth, password: v })}
-                required
-              />
+              <Field label="Email" type="email" value={auth.email} set={v => setAuth({ ...auth, email: v })} required />
+              <Field label="Password" type="password" value={auth.password} set={v => setAuth({ ...auth, password: v })} required />
 
               <button className="btn btn-green full-field" disabled={busy}>
-                {busy
-                  ? 'Please wait…'
-                  : authMode === 'login'
-                    ? 'Sign in'
-                    : 'Create account'}
+                {busy ? 'Please wait…' : authMode === 'login' ? 'Sign in' : 'Create account'}
               </button>
             </form>
 
             <p className="switch-auth">
-              {authMode === 'login'
-                ? "Don't have an account?"
-                : 'Already registered?'}{' '}
-              <button
-                onClick={() =>
-                  setAuthMode(authMode === 'login' ? 'register' : 'login')
-                }
-              >
+              {authMode === 'login' ? "Don't have an account?" : 'Already registered?'}{' '}
+              <button onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}>
                 {authMode === 'login' ? 'Register' : 'Sign in'}
               </button>
             </p>
@@ -1367,9 +1177,7 @@ function App() {
   );
 }
 
-function Field({
-  label, value, set, type = 'text', placeholder = '', required = false
-}) {
+function Field({ label, value, set, type = 'text', placeholder = '', required = false }) {
   return (
     <label className="field">
       {label}
@@ -1392,9 +1200,7 @@ function LoginPrompt({ open }) {
       <LogIn size={34} />
       <h3>Sign in to continue</h3>
       <p>Create an account to use your HarvestLink dashboard.</p>
-      <button className="btn btn-green" onClick={open}>
-        Sign in / Register
-      </button>
+      <button className="btn btn-green" onClick={open}>Sign in / Register</button>
     </div>
   );
 }
