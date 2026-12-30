@@ -2,8 +2,15 @@
 import { Router } from 'express';
 import pool from '../db.js';
 import { authenticate, allowRoles } from '../middleware/auth.js';
+import { logActivity } from '../utils/activityLogger.js';
 
 const router = Router();
+
+const logUser = (req) => ({
+  actorUserId: req.user.id,
+  actorName: req.user.name || req.user.email || `User ${req.user.id}`,
+  actorRole: req.user.role
+});
 
 // Create Order
 router.post('/', authenticate, allowRoles('buyer'), async (req, res, next) => {
@@ -83,6 +90,20 @@ router.post('/', authenticate, allowRoles('buyer'), async (req, res, next) => {
     );
 
     await conn.commit();
+
+    await logActivity({
+      ...logUser(req),
+      action: 'ORDER_CREATED',
+      description: `Buyer placed an order for ${qty} kg of ${listing.title}.`,
+      orderId: result.insertId,
+      listingId,
+      metadata: {
+        quantity_kg: qty,
+        total_price: total,
+        buyer_maintenance_fee: buyerFee,
+        farmer_maintenance_fee: farmerFee
+      }
+    });
 
     res.status(201).json({
       order_id: result.insertId,
@@ -205,6 +226,18 @@ router.post(
 
       await conn.commit();
 
+      await logActivity({
+        ...logUser(req),
+        action: 'BUYER_PAYMENT_REPORTED',
+        description: `Buyer reported payment of Rs. ${order.total_price} for order #${orderId}.`,
+        orderId,
+        listingId: order.listing_id,
+        metadata: {
+          payment_history_id: history.insertId,
+          amount: Number(order.total_price)
+        }
+      });
+
       res.json({
         message: 'Payment report submitted. Waiting for farmer confirmation.',
         payment_history_id: history.insertId
@@ -304,6 +337,18 @@ router.post(
       );
 
       await conn.commit();
+
+      await logActivity({
+        ...logUser(req),
+        action: 'BUYER_PAYMENT_CONFIRMED',
+        description: `Farmer confirmed receiving Rs. ${order.total_price} for order #${orderId}.`,
+        orderId,
+        listingId: order.listing_id,
+        metadata: {
+          payment_history_id: history[0].id,
+          amount: Number(order.total_price)
+        }
+      });
 
       res.json({
         message: 'Buyer payment receipt confirmed successfully.'
@@ -433,6 +478,18 @@ router.patch('/:id/cancel', authenticate, async (req, res, next) => {
 
     await conn.commit();
 
+    await logActivity({
+      ...logUser(req),
+      action: 'ORDER_CANCELLED',
+      description: `${req.user.role} cancelled order #${orderId}. Reason: ${reason}`,
+      orderId,
+      listingId: order.listing_id,
+      metadata: {
+        cancelled_by_role: req.user.role,
+        reason
+      }
+    });
+
     res.json({
       message: 'Order cancelled successfully.',
       order_id: orderId,
@@ -456,13 +513,33 @@ router.patch('/:id/status', authenticate, allowRoles('farmer'), async (req, res,
       return res.status(400).json({ message: 'Invalid status.' });
     }
 
+    const orderId = Number(req.params.id);
+
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ message: 'Invalid order ID.' });
+    }
+
+    const [orderRows] = await pool.execute(
+      `SELECT id, listing_id, status
+       FROM orders
+       WHERE id=? AND farmer_id=?
+         AND status NOT IN ('cancelled', 'completed', 'rejected')`,
+      [orderId, req.user.id]
+    );
+
+    if (!orderRows.length) {
+      return res.status(404).json({
+        message: 'Order not found or cannot be updated.'
+      });
+    }
+
     const [result] = await pool.execute(
       `UPDATE orders
        SET status=?
        WHERE id=?
          AND farmer_id=?
          AND status NOT IN ('cancelled', 'completed', 'rejected')`,
-      [status, req.params.id, req.user.id]
+      [status, orderId, req.user.id]
     );
 
     if (!result.affectedRows) {
@@ -470,6 +547,18 @@ router.patch('/:id/status', authenticate, allowRoles('farmer'), async (req, res,
         message: 'Order not found or cannot be updated.'
       });
     }
+
+    await logActivity({
+      ...logUser(req),
+      action: `ORDER_${status.toUpperCase()}`,
+      description: `Farmer changed order #${orderId} status to ${status}.`,
+      orderId,
+      listingId: orderRows[0].listing_id,
+      metadata: {
+        previous_status: orderRows[0].status,
+        new_status: status
+      }
+    });
 
     res.json({ message: 'Order status updated.' });
   } catch (error) {
