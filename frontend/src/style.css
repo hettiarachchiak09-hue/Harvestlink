@@ -675,3 +675,279 @@ footer small { color: #8ea493; font-size: 11px; }
   .modal { padding: 25px 20px; }
   .price-tool { padding: 19px; }
 }
+/* =========================================
+   HARVESTLINK - PROFESSIONAL HOME PAGE
+========================================= */
+
+.hero {
+  position: relative;
+  min-height: 610px;
+  grid-template-columns: 1.05fr .95fr;
+  padding: 85px max(8vw, 30px);
+  background:
+    linear-gradient(90deg, rgba(12,43,29,.98) 0%, rgba(17,57,37,.91) 48%, rgba(17,57,37,.25) 100%),
+    url('https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=1800&q=90')
+    center/cover no-repeat;
+}
+
+.hero-copy {
+  max-width: 650px;
+}
+
+.hero .eyebrow {
+  display: inline-flex;
+  padding: 9px 15px;
+  border: 1px solid #c9e66c55;
+  border-radius: 30px;
+  background: #ffffff0c;
+  font-size: 10px;
+}
+
+.hero h1 {
+  font-size: clamp(48px, 5.5vw, 76px);
+  letter-spacing: -2.8px;
+  line-height: 1.08;
+  margin: 27px 0 20px;
+}
+
+.hero-copy > p {
+  max-width: 510px;
+  font-size: 16px;
+  line-height: 1.9;
+  color: #d5e2d7;
+}
+
+.hero-actions {
+  margin-top: 34px;
+  gap: 14px;
+}
+
+.hero-actions .btn {
+  min-height: 52px;
+  padding: 15px 25px;
+  border-radius: 10px;
+  transition: all .25s ease;
+}
+
+.hero-actions .btn:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 25px #0003;
+}
+
+.hero-stats {
+  gap: 48px;
+  margin-top: 65px;
+}
+
+.hero-stats div {
+  position: relative;
+}
+
+.hero-stats b {
+  font-size: 27px;
+}
+
+.hero-stats span {
+  font-size: 12px;
+  letter-spacing: .3px;
+}
+
+/* HERO IMAGE AREA */
+
+.hero-art {
+  min-height: 410px;
+  margin-left: 35px;
+  border-radius: 24px;
+  background:
+    linear-gradient(180deg, #173d2d12, #173d2d35),
+    url('https://images.unsplash.com/photo-1500937386664-56d1dfef3854?w=1000&q=85')
+    center/cover no-repeat;
+  border: 5px solid #ffffff20;
+  box-shadow: 0 30px 80px #071e1460;
+  transition: transform .4s ease;
+}
+
+.hero-art:hover {
+  transform: translateY(-5px);
+}
+
+.hero-art .sun,
+.hero-art .field {
+  display: none;
+}
+
+.produce-card {
+  left: 22px;
+  bottom: 22px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  box-shadow: 0 15px 35px #10281940;
+}
+
+/* TRUST SECTION */
+
+.trust-strip {
+  padding: 25px 20px;
+  gap: 6vw;
+  background: #fff;
+}
+
+.trust-strip span {
+  font-size: 13px;
+  color: #415b49;
+}
+
+.trust-strip svg {
+  color: #5d9849;
+}
+
+/* MARKETPLACE SECTION */
+
+.section {
+  padding-top: 90px;
+  padding-bottom: 90px;
+}
+
+.section h2 {
+  letter-spacing: -1.2px;
+}
+
+.section-head {
+  margin-bottom: 38px;
+}
+
+.searchbox {
+  border-radius: 12px;
+  padding: 7px 8px 7px 16px;
+  box-shadow: 0 5px 20px #183d2d08;
+}
+
+.searchbox:focus-within {
+  border-color: #77a75c;
+  box-shadow: 0 0 0 4px #77a75c18;
+}
+
+/* LISTING CARDS */
+
+.listing-grid {
+  gap: 25px;
+}
+
+.listing-card {
+  border-radius: 17px;
+  box-shadow: 0 5px 22px #183d2d08;
+  transition: transform .3s ease, box-shadow .3s ease;
+}
+
+.listing-card:hover {
+  transform: translateY(-7px);
+  box-shadow: 0 20px 40px #183d2d14;
+}
+
+.crop-visual {
+  height: 185px;
+}
+
+.crop-visual span {
+  font-size: 76px;
+  transition: transform .3s ease;
+}
+
+.listing-card:hover .crop-visual span {
+  transform: scale(1.12);
+}
+
+.listing-body {
+  padding: 23px;
+}
+
+.listing-body h3 {
+  font-size: 19px;
+  letter-spacing: -.4px;
+}
+
+.price-row b {
+  font-size: 22px;
+}
+
+.buy-row .btn {
+  border-radius: 9px;
+}
+
+/* SMOOTH UI */
+
+.btn,
+.navlink,
+.iconbtn,
+.listing-card,
+.searchbox,
+.crop-visual span {
+  transition: all .25s ease;
+}
+
+.btn-lime:hover {
+  background: #d9f18b;
+  transform: translateY(-2px);
+}
+
+/* MOBILE HOME PAGE */
+
+@media (max-width: 900px) {
+  .hero {
+    min-height: auto;
+    padding: 65px 6vw;
+  }
+
+  .hero-art {
+    min-height: 320px;
+  }
+}
+
+@media (max-width: 650px) {
+  .hero {
+    padding: 55px 23px 38px;
+    background-position: center;
+  }
+
+  .hero h1 {
+    font-size: 43px;
+    letter-spacing: -1.8px;
+  }
+
+  .hero-copy > p {
+    font-size: 14px;
+  }
+
+  .hero-actions {
+    flex-wrap: wrap;
+  }
+
+  .hero-actions .btn {
+    flex: 1;
+    min-width: 135px;
+  }
+
+  .hero-art {
+    min-height: 245px;
+    margin-top: 35px;
+    border-radius: 18px;
+  }
+
+  .hero-stats {
+    gap: 25px;
+    margin-top: 42px;
+  }
+
+  .hero-stats b {
+    font-size: 22px;
+  }
+
+  .section {
+    padding-top: 58px;
+    padding-bottom: 58px;
+  }
+
+  .crop-visual {
+    height: 170px;
+  }
+}
