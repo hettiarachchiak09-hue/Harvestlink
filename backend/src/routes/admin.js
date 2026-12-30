@@ -5,27 +5,83 @@ import { authenticate, allowRoles } from '../middleware/auth.js';
 
 const router = Router();
 
-// Admin Summary
+// ==========================================
+// ADMIN SUMMARY
+// ==========================================
 router.get('/summary', authenticate, allowRoles('admin'), async (_req, res, next) => {
   try {
-    const [[users]] = await pool.query('SELECT COUNT(*) AS total_users FROM users');
-    const [[farmers]] = await pool.query("SELECT COUNT(*) AS total_farmers FROM users WHERE role='farmer'");
-    const [[buyers]] = await pool.query("SELECT COUNT(*) AS total_buyers FROM users WHERE role='buyer'");
-    const [[listings]] = await pool.query('SELECT COUNT(*) AS total_listings FROM listings');
-    const [[orders]] = await pool.query('SELECT COUNT(*) AS total_orders FROM orders');
+    const [[users]] = await pool.query(
+      'SELECT COUNT(*) AS total_users FROM users'
+    );
 
-    res.json({ ...users, ...farmers, ...buyers, ...listings, ...orders });
+    const [[farmers]] = await pool.query(
+      "SELECT COUNT(*) AS total_farmers FROM users WHERE role='farmer'"
+    );
+
+    const [[buyers]] = await pool.query(
+      "SELECT COUNT(*) AS total_buyers FROM users WHERE role='buyer'"
+    );
+
+    const [[listings]] = await pool.query(
+      'SELECT COUNT(*) AS total_listings FROM listings'
+    );
+
+    const [[orders]] = await pool.query(
+      'SELECT COUNT(*) AS total_orders FROM orders'
+    );
+
+    const [[fees]] = await pool.query(`
+      SELECT
+        COALESCE(SUM(
+          CASE WHEN buyer_maintenance_status = 'paid'
+          THEN buyer_maintenance_fee ELSE 0 END
+        ), 0) AS buyer_fees_received,
+
+        COALESCE(SUM(
+          CASE WHEN farmer_maintenance_status = 'paid'
+          THEN farmer_maintenance_fee ELSE 0 END
+        ), 0) AS farmer_fees_received,
+
+        COALESCE(SUM(
+          CASE WHEN buyer_maintenance_status = 'pending'
+          THEN ROUND(total_price * 0.05, 2) ELSE 0 END
+        ), 0) AS buyer_fees_pending,
+
+        COALESCE(SUM(
+          CASE WHEN farmer_maintenance_status = 'pending'
+          THEN ROUND(total_price * 0.05, 2) ELSE 0 END
+        ), 0) AS farmer_fees_pending
+      FROM orders
+    `);
+
+    res.json({
+      ...users,
+      ...farmers,
+      ...buyers,
+      ...listings,
+      ...orders,
+      ...fees,
+      total_maintenance_received:
+        Number(fees.buyer_fees_received) +
+        Number(fees.farmer_fees_received),
+      total_maintenance_pending:
+        Number(fees.buyer_fees_pending) +
+        Number(fees.farmer_fees_pending)
+    });
   } catch (e) {
     next(e);
   }
 });
 
-// Admin User List
+// ==========================================
+// ADMIN USER LIST
+// ==========================================
 router.get('/users', authenticate, allowRoles('admin'), async (_req, res, next) => {
   try {
     const [users] = await pool.query(
       `SELECT id, name, email, phone, role, location, created_at
-       FROM users ORDER BY created_at DESC`
+       FROM users
+       ORDER BY created_at DESC`
     );
 
     res.json({ users });
@@ -34,7 +90,9 @@ router.get('/users', authenticate, allowRoles('admin'), async (_req, res, next) 
   }
 });
 
-// Admin All Orders + Maintenance Fees
+// ==========================================
+// ADMIN ALL ORDERS
+// ==========================================
 router.get('/orders', authenticate, allowRoles('admin'), async (_req, res, next) => {
   try {
     const [orders] = await pool.query(
@@ -45,24 +103,36 @@ router.get('/orders', authenticate, allowRoles('admin'), async (_req, res, next)
         o.total_price,
         o.status,
         o.created_at,
+
         o.buyer_maintenance_fee,
         o.farmer_maintenance_fee,
         o.buyer_maintenance_status,
         o.farmer_maintenance_status,
+
         o.buyer_paid_farmer,
+        o.buyer_payment_reported_at,
+        o.farmer_received_at,
+        o.buyer_fee_paid_at,
+        o.farmer_fee_paid_at,
+
         ROUND(o.total_price * 0.05, 2) AS buyer_fee,
         ROUND(o.total_price * 0.05, 2) AS farmer_fee,
         ROUND(o.total_price * 0.10, 2) AS total_maintenance_fee,
+
         l.title AS listing_title,
         l.crop,
+
         b.name AS buyer_name,
         b.phone AS buyer_phone,
+
         f.name AS farmer_name,
         f.phone AS farmer_phone
+
        FROM orders o
        LEFT JOIN listings l ON l.id = o.listing_id
        LEFT JOIN users b ON b.id = o.buyer_id
        LEFT JOIN users f ON f.id = o.farmer_id
+
        ORDER BY o.created_at DESC`
     );
 
@@ -72,12 +142,54 @@ router.get('/orders', authenticate, allowRoles('admin'), async (_req, res, next)
   }
 });
 
-// Farmer confirms buyer paid for the order
+// ==========================================
+// ADMIN PAYMENT HISTORY
+// ==========================================
+router.get('/payments', authenticate, allowRoles('admin'), async (_req, res, next) => {
+  try {
+    const [payments] = await pool.query(
+      `SELECT
+        p.id,
+        p.order_id,
+        p.payment_type,
+        p.payer_user_id,
+        p.amount,
+        p.status,
+        p.receipt_reference,
+        p.receipt_note,
+        p.receipt_file_key,
+        p.confirmed_by_admin_id,
+        p.confirmed_at,
+        p.created_at,
+
+        payer.name AS payer_name,
+        payer.phone AS payer_phone,
+
+        admin.name AS confirmed_by_admin
+
+       FROM payment_history p
+       LEFT JOIN users payer ON payer.id = p.payer_user_id
+       LEFT JOIN users admin ON admin.id = p.confirmed_by_admin_id
+
+       ORDER BY p.created_at DESC`
+    );
+
+    res.json({ payments });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ==========================================
+// FARMER CONFIRMS BUYER PAYMENT
+// ==========================================
 router.post(
   '/orders/:id/confirm-buyer-payment',
   authenticate,
   allowRoles('farmer'),
   async (req, res, next) => {
+    let connection;
+
     try {
       const orderId = Number(req.params.id);
       const farmerId = req.user.id;
@@ -86,42 +198,76 @@ router.post(
         return res.status(400).json({ message: 'Invalid order ID.' });
       }
 
-      const [orders] = await pool.query(
-        'SELECT id, buyer_paid_farmer FROM orders WHERE id = ? AND farmer_id = ?',
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+
+      const [orders] = await connection.query(
+        `SELECT id, buyer_id, farmer_id, total_price,
+                buyer_paid_farmer
+         FROM orders
+         WHERE id = ? AND farmer_id = ?
+         FOR UPDATE`,
         [orderId, farmerId]
       );
 
       if (!orders.length) {
+        await connection.rollback();
         return res.status(404).json({ message: 'Order not found.' });
       }
 
-      if (orders[0].buyer_paid_farmer) {
+      const order = orders[0];
+
+      if (order.buyer_paid_farmer) {
+        await connection.rollback();
         return res.json({ message: 'Buyer payment already confirmed.' });
       }
 
-      await pool.query(
-        'UPDATE orders SET buyer_paid_farmer = 1 WHERE id = ? AND farmer_id = ?',
+      await connection.query(
+        `UPDATE orders
+         SET buyer_paid_farmer = 1,
+             farmer_received_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND farmer_id = ?`,
         [orderId, farmerId]
       );
+
+      await connection.query(
+        `UPDATE payment_history
+         SET status = 'confirmed',
+             confirmed_at = CURRENT_TIMESTAMP
+         WHERE order_id = ?
+           AND payment_type = 'buyer_order_payment'
+           AND status = 'submitted'`,
+        [orderId]
+      );
+
+      await connection.commit();
 
       res.json({
         message: 'Buyer payment received confirmation saved successfully.'
       });
     } catch (e) {
+      if (connection) await connection.rollback();
       next(e);
+    } finally {
+      if (connection) connection.release();
     }
   }
 );
 
-// Admin marks buyer or farmer maintenance fee as paid
+// ==========================================
+// ADMIN MARKS MAINTENANCE FEE AS PAID
+// ==========================================
 router.patch(
   '/orders/:id/maintenance/:party',
   authenticate,
   allowRoles('admin'),
   async (req, res, next) => {
+    let connection;
+
     try {
       const orderId = Number(req.params.id);
       const party = req.params.party;
+      const adminId = req.user.id;
 
       if (!Number.isInteger(orderId) || orderId <= 0) {
         return res.status(400).json({ message: 'Invalid order ID.' });
@@ -133,107 +279,184 @@ router.patch(
         });
       }
 
-      const statusColumn = party === 'buyer'
-        ? 'buyer_maintenance_status'
-        : 'farmer_maintenance_status';
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
 
-      const feeColumn = party === 'buyer'
-        ? 'buyer_maintenance_fee'
-        : 'farmer_maintenance_fee';
-
-      const [result] = await pool.query(
-        `UPDATE orders
-         SET ${statusColumn} = 'paid',
-             ${feeColumn} = ROUND(total_price * 0.05, 2)
-         WHERE id = ?`,
+      const [orders] = await connection.query(
+        `SELECT id, buyer_id, farmer_id, total_price,
+                buyer_maintenance_status,
+                farmer_maintenance_status
+         FROM orders
+         WHERE id = ?
+         FOR UPDATE`,
         [orderId]
       );
 
-      if (!result.affectedRows) {
+      if (!orders.length) {
+        await connection.rollback();
         return res.status(404).json({ message: 'Order not found.' });
       }
 
+      const order = orders[0];
+
+      const alreadyPaid = party === 'buyer'
+        ? order.buyer_maintenance_status === 'paid'
+        : order.farmer_maintenance_status === 'paid';
+
+      if (alreadyPaid) {
+        await connection.rollback();
+        return res.json({
+          message: `${party} maintenance fee is already marked as paid.`
+        });
+      }
+
+      const payerId = party === 'buyer'
+        ? order.buyer_id
+        : order.farmer_id;
+
+      const fee = Number(
+        (Number(order.total_price) * 0.05).toFixed(2)
+      );
+
+      if (party === 'buyer') {
+        await connection.query(
+          `UPDATE orders
+           SET buyer_maintenance_status = 'paid',
+               buyer_maintenance_fee = ?,
+               buyer_fee_paid_at = CURRENT_TIMESTAMP
+           WHERE id = ?`,
+          [fee, orderId]
+        );
+      } else {
+        await connection.query(
+          `UPDATE orders
+           SET farmer_maintenance_status = 'paid',
+               farmer_maintenance_fee = ?,
+               farmer_fee_paid_at = CURRENT_TIMESTAMP
+           WHERE id = ?`,
+          [fee, orderId]
+        );
+      }
+
+      await connection.query(
+        `INSERT INTO payment_history
+          (order_id, payment_type, payer_user_id, amount,
+           status, confirmed_by_admin_id, confirmed_at)
+         VALUES (?, ?, ?, ?, 'confirmed', ?, CURRENT_TIMESTAMP)`,
+        [
+          orderId,
+          party === 'buyer'
+            ? 'buyer_maintenance_fee'
+            : 'farmer_maintenance_fee',
+          payerId,
+          fee,
+          adminId
+        ]
+      );
+
+      await connection.commit();
+
       res.json({
-        message: `${party} maintenance fee marked as paid.`
+        message: `${party} maintenance fee marked as paid.`,
+        amount: fee
       });
     } catch (e) {
+      if (connection) await connection.rollback();
       next(e);
+    } finally {
+      if (connection) connection.release();
     }
   }
 );
 
-// Admin Force Delete User
-router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, next) => {
-  let connection;
-  let transactionStarted = false;
+// ==========================================
+// ADMIN FORCE DELETE USER
+// ==========================================
+router.delete(
+  '/users/:id',
+  authenticate,
+  allowRoles('admin'),
+  async (req, res, next) => {
+    let connection;
+    let transactionStarted = false;
 
-  try {
-    const userId = Number(req.params.id);
+    try {
+      const userId = Number(req.params.id);
 
-    if (!Number.isInteger(userId) || userId <= 0) {
-      return res.status(400).json({ message: 'Invalid user ID.' });
-    }
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ message: 'Invalid user ID.' });
+      }
 
-    connection = await pool.getConnection();
-    await connection.beginTransaction();
-    transactionStarted = true;
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+      transactionStarted = true;
 
-    const [found] = await connection.query(
-      'SELECT id, role FROM users WHERE id = ?',
-      [userId]
-    );
+      const [found] = await connection.query(
+        'SELECT id, role FROM users WHERE id = ?',
+        [userId]
+      );
 
-    if (!found.length) {
-      await connection.rollback();
+      if (!found.length) {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(404).json({ message: 'User not found.' });
+      }
+
+      if (found[0].role === 'admin') {
+        await connection.rollback();
+        transactionStarted = false;
+        return res.status(403).json({
+          message: 'Admin accounts cannot be deleted here.'
+        });
+      }
+
+      // Remove payment history linked to this user or their orders
+      await connection.query(
+        `DELETE FROM payment_history
+         WHERE payer_user_id = ?
+            OR order_id IN (
+              SELECT id FROM orders
+              WHERE buyer_id = ? OR farmer_id = ?
+            )`,
+        [userId, userId, userId]
+      );
+
+      await connection.query(
+        `DELETE FROM orders
+         WHERE buyer_id = ?
+            OR farmer_id = ?
+            OR listing_id IN (
+              SELECT id FROM listings WHERE farmer_id = ?
+            )`,
+        [userId, userId, userId]
+      );
+
+      await connection.query(
+        'DELETE FROM listings WHERE farmer_id = ?',
+        [userId]
+      );
+
+      await connection.query(
+        'DELETE FROM users WHERE id = ?',
+        [userId]
+      );
+
+      await connection.commit();
       transactionStarted = false;
-      return res.status(404).json({ message: 'User not found.' });
-    }
 
-    if (found[0].role === 'admin') {
-      await connection.rollback();
-      transactionStarted = false;
-      return res.status(403).json({
-        message: 'Admin accounts cannot be deleted here.'
+      res.json({
+        message: 'User account and related listings and orders deleted successfully.'
       });
-    }
 
-    await connection.query(
-      `DELETE FROM orders
-       WHERE buyer_id = ?
-          OR farmer_id = ?
-          OR listing_id IN (
-            SELECT id FROM listings WHERE farmer_id = ?
-          )`,
-      [userId, userId, userId]
-    );
-
-    await connection.query(
-      'DELETE FROM listings WHERE farmer_id = ?',
-      [userId]
-    );
-
-    await connection.query(
-      'DELETE FROM users WHERE id = ?',
-      [userId]
-    );
-
-    await connection.commit();
-    transactionStarted = false;
-
-    res.json({
-      message: 'User account and related listings and orders deleted successfully.'
-    });
-
-  } catch (e) {
-    if (connection && transactionStarted) {
-      await connection.rollback();
-    }
-    next(e);
-  } finally {
-    if (connection) {
-      connection.release();
+    } catch (e) {
+      if (connection && transactionStarted) {
+        await connection.rollback();
+      }
+      next(e);
+    } finally {
+      if (connection) connection.release();
     }
   }
-});
+);
 
 export default router;
