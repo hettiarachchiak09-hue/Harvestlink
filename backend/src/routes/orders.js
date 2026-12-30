@@ -1,51 +1,256 @@
 import { Router } from 'express';
 import pool from '../db.js';
 import { authenticate, allowRoles } from '../middleware/auth.js';
+
 const router = Router();
 
-router.post('/', authenticate, allowRoles('buyer'), async (req,res,next) => {
+// Create Order
+router.post('/', authenticate, allowRoles('buyer'), async (req, res, next) => {
   const conn = await pool.getConnection();
+
   try {
-    const listingId = Number(req.body.listing_id), qty = Number(req.body.quantity_kg);
-    if (!listingId || !(qty > 0)) return res.status(400).json({message:'Choose a listing and valid quantity.'});
+    const listingId = Number(req.body.listing_id);
+    const qty = Number(req.body.quantity_kg);
+
+    if (!listingId || !(qty > 0)) {
+      return res.status(400).json({ message: 'Choose a listing and valid quantity.' });
+    }
+
     await conn.beginTransaction();
-    const [rows] = await conn.execute('SELECT * FROM listings WHERE id=? AND status=? FOR UPDATE',[listingId,'available']);
-    if (!rows.length) { await conn.rollback(); return res.status(404).json({message:'Listing is unavailable.'}); }
-    const l = rows[0];
-    if (Number(l.farmer_id) === Number(req.user.id)) { await conn.rollback(); return res.status(400).json({message:'You cannot order your own listing.'}); }
-    if (qty > Number(l.quantity_kg)) { await conn.rollback(); return res.status(400).json({message:'Requested quantity exceeds available stock.'}); }
-    const total = qty * Number(l.price_per_kg);
-    const [r] = await conn.execute(
-      'INSERT INTO orders (listing_id,buyer_id,farmer_id,quantity_kg,unit_price,total_price) VALUES (?,?,?,?,?,?)',
-      [listingId,req.user.id,l.farmer_id,qty,l.price_per_kg,total]
+
+    const [rows] = await conn.execute(
+      'SELECT * FROM listings WHERE id=? AND status=? FOR UPDATE',
+      [listingId, 'available']
     );
-    await conn.execute('UPDATE listings SET quantity_kg=quantity_kg-? WHERE id=?',[qty,listingId]);
-    await conn.execute("UPDATE listings SET status='sold_out' WHERE id=? AND quantity_kg<=0",[listingId]);
+
+    if (!rows.length) {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Listing is unavailable.' });
+    }
+
+    const listing = rows[0];
+
+    if (Number(listing.farmer_id) === Number(req.user.id)) {
+      await conn.rollback();
+      return res.status(400).json({ message: 'You cannot order your own listing.' });
+    }
+
+    if (qty > Number(listing.quantity_kg)) {
+      await conn.rollback();
+      return res.status(400).json({ message: 'Requested quantity exceeds available stock.' });
+    }
+
+    const total = qty * Number(listing.price_per_kg);
+
+    const [result] = await conn.execute(
+      `INSERT INTO orders
+       (listing_id, buyer_id, farmer_id, quantity_kg, unit_price, total_price)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [listingId, req.user.id, listing.farmer_id, qty, listing.price_per_kg, total]
+    );
+
+    await conn.execute(
+      'UPDATE listings SET quantity_kg=quantity_kg-? WHERE id=?',
+      [qty, listingId]
+    );
+
+    await conn.execute(
+      "UPDATE listings SET status='sold_out' WHERE id=? AND quantity_kg<=0",
+      [listingId]
+    );
+
     await conn.commit();
-    res.status(201).json({order_id:r.insertId,total_price:total,message:'Order placed.'});
-  } catch(e) { await conn.rollback(); next(e); }
-  finally { conn.release(); }
+
+    res.status(201).json({
+      order_id: result.insertId,
+      total_price: total,
+      message: 'Order placed.'
+    });
+  } catch (error) {
+    await conn.rollback();
+    next(error);
+  } finally {
+    conn.release();
+  }
 });
 
-router.get('/mine', authenticate, async (req,res,next) => {
+
+// View My Orders
+router.get('/mine', authenticate, async (req, res, next) => {
   try {
-    const col = req.user.role === 'farmer' ? 'o.farmer_id' : 'o.buyer_id';
+    if (!['buyer', 'farmer'].includes(req.user.role)) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+
+    const column = req.user.role === 'farmer' ? 'o.farmer_id' : 'o.buyer_id';
+
     const [rows] = await pool.execute(
-      `SELECT o.*, l.title AS listing_title, b.name AS buyer_name, f.name AS farmer_name
-       FROM orders o JOIN listings l ON l.id=o.listing_id
-       JOIN users b ON b.id=o.buyer_id JOIN users f ON f.id=o.farmer_id
-       WHERE ${col}=? ORDER BY o.created_at DESC`, [req.user.id]);
-    res.json({orders:rows});
-  } catch(e) { next(e); }
+      `SELECT
+         o.*,
+         l.title AS listing_title,
+         b.name AS buyer_name,
+         f.name AS farmer_name
+       FROM orders o
+       JOIN listings l ON l.id=o.listing_id
+       JOIN users b ON b.id=o.buyer_id
+       JOIN users f ON f.id=o.farmer_id
+       WHERE ${column}=?
+       ORDER BY o.created_at DESC`,
+      [req.user.id]
+    );
+
+    res.json({ orders: rows });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.patch('/:id/status', authenticate, allowRoles('farmer'), async (req,res,next) => {
+
+// Buyer or Admin: Cancel Order
+router.patch('/:id/cancel', authenticate, async (req, res, next) => {
+  const conn = await pool.getConnection();
+
   try {
-    const {status} = req.body;
-    if (!['accepted','rejected','completed'].includes(status)) return res.status(400).json({message:'Invalid status.'});
-    const [r] = await pool.execute('UPDATE orders SET status=? WHERE id=? AND farmer_id=?',[status,req.params.id,req.user.id]);
-    if (!r.affectedRows) return res.status(404).json({message:'Order not found.'});
-    res.json({message:'Order status updated.'});
-  } catch(e) { next(e); }
+    const orderId = Number(req.params.id);
+    const reason = String(req.body.reason || 'No reason provided').trim().slice(0, 255);
+
+    if (!orderId) {
+      return res.status(400).json({ message: 'Invalid order ID.' });
+    }
+
+    if (!['buyer', 'admin'].includes(req.user.role)) {
+      return res.status(403).json({ message: 'Only buyers and admins can cancel orders.' });
+    }
+
+    await conn.beginTransaction();
+
+    const [rows] = await conn.execute(
+      'SELECT * FROM orders WHERE id=? FOR UPDATE',
+      [orderId]
+    );
+
+    if (!rows.length) {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Order not found.' });
+    }
+
+    const order = rows[0];
+    const isAdmin = req.user.role === 'admin';
+
+    if (!isAdmin && Number(order.buyer_id) !== Number(req.user.id)) {
+      await conn.rollback();
+      return res.status(403).json({ message: 'You can only cancel your own orders.' });
+    }
+
+    if (order.status === 'cancelled') {
+      await conn.rollback();
+      return res.status(400).json({ message: 'This order is already cancelled.' });
+    }
+
+    // Buyer cancellation rules
+    if (!isAdmin) {
+      const createdAt = new Date(order.created_at).getTime();
+      const now = Date.now();
+      const elapsed = now - createdAt;
+
+      if (elapsed > 2 * 60 * 60 * 1000) {
+        await conn.rollback();
+        return res.status(400).json({
+          message: 'The 2-hour cancellation period has expired.'
+        });
+      }
+
+      if (Number(order.buyer_paid_farmer) === 1) {
+        await conn.rollback();
+        return res.status(400).json({
+          message: 'You cannot cancel an order after payment has been confirmed by the farmer.'
+        });
+      }
+
+      if (!['pending', 'accepted'].includes(order.status)) {
+        await conn.rollback();
+        return res.status(400).json({
+          message: 'This order cannot be cancelled by the buyer.'
+        });
+      }
+    }
+
+    // Restore stock only if payment has not been confirmed
+    // and the order has not already been completed or rejected.
+    if (
+      Number(order.buyer_paid_farmer) === 0 &&
+      ['pending', 'accepted'].includes(order.status)
+    ) {
+      const [listingRows] = await conn.execute(
+        'SELECT * FROM listings WHERE id=? FOR UPDATE',
+        [order.listing_id]
+      );
+
+      if (listingRows.length && listingRows[0].status !== 'cancelled') {
+        await conn.execute(
+          `UPDATE listings
+           SET quantity_kg=quantity_kg+?, status='available'
+           WHERE id=?`,
+          [order.quantity_kg, order.listing_id]
+        );
+      }
+    }
+
+    await conn.execute(
+      `UPDATE orders
+       SET status='cancelled',
+           cancelled_at=CURRENT_TIMESTAMP,
+           cancellation_reason=?,
+           cancelled_by_role=?,
+           cancelled_by_id=?
+       WHERE id=?`,
+      [reason, req.user.role, req.user.id, orderId]
+    );
+
+    await conn.commit();
+
+    res.json({
+      message: 'Order cancelled successfully.',
+      order_id: orderId,
+      cancelled_by: req.user.role
+    });
+  } catch (error) {
+    await conn.rollback();
+    next(error);
+  } finally {
+    conn.release();
+  }
 });
+
+
+// Farmer: Update Order Status
+router.patch('/:id/status', authenticate, allowRoles('farmer'), async (req, res, next) => {
+  try {
+    const { status } = req.body;
+
+    if (!['accepted', 'rejected', 'completed'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid status.' });
+    }
+
+    const [result] = await pool.execute(
+      `UPDATE orders
+       SET status=?
+       WHERE id=?
+         AND farmer_id=?
+         AND status NOT IN ('cancelled', 'completed', 'rejected')`,
+      [status, req.params.id, req.user.id]
+    );
+
+    if (!result.affectedRows) {
+      return res.status(404).json({
+        message: 'Order not found or cannot be updated.'
+      });
+    }
+
+    res.json({ message: 'Order status updated.' });
+  } catch (error) {
+    next(error);
+  }
+});
+
 export default router;
