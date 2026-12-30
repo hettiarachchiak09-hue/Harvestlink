@@ -1,3 +1,4 @@
+
 import { Router } from 'express';
 import pool from '../db.js';
 import { authenticate, allowRoles } from '../middleware/auth.js';
@@ -6,16 +7,19 @@ const router = Router();
 
 // Create Order
 router.post('/', authenticate, allowRoles('buyer'), async (req, res, next) => {
-  const conn = await pool.getConnection();
+  let conn;
 
   try {
     const listingId = Number(req.body.listing_id);
     const qty = Number(req.body.quantity_kg);
 
-    if (!listingId || !(qty > 0)) {
-      return res.status(400).json({ message: 'Choose a listing and valid quantity.' });
+    if (!Number.isInteger(listingId) || listingId <= 0 || !(qty > 0)) {
+      return res.status(400).json({
+        message: 'Choose a listing and valid quantity.'
+      });
     }
 
+    conn = await pool.getConnection();
     await conn.beginTransaction();
 
     const [rows] = await conn.execute(
@@ -32,21 +36,40 @@ router.post('/', authenticate, allowRoles('buyer'), async (req, res, next) => {
 
     if (Number(listing.farmer_id) === Number(req.user.id)) {
       await conn.rollback();
-      return res.status(400).json({ message: 'You cannot order your own listing.' });
+      return res.status(400).json({
+        message: 'You cannot order your own listing.'
+      });
     }
 
     if (qty > Number(listing.quantity_kg)) {
       await conn.rollback();
-      return res.status(400).json({ message: 'Requested quantity exceeds available stock.' });
+      return res.status(400).json({
+        message: 'Requested quantity exceeds available stock.'
+      });
     }
 
     const total = qty * Number(listing.price_per_kg);
+    const buyerFee = Number((total * 0.05).toFixed(2));
+    const farmerFee = Number((total * 0.05).toFixed(2));
 
     const [result] = await conn.execute(
       `INSERT INTO orders
-       (listing_id, buyer_id, farmer_id, quantity_kg, unit_price, total_price)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [listingId, req.user.id, listing.farmer_id, qty, listing.price_per_kg, total]
+       (
+         listing_id, buyer_id, farmer_id,
+         quantity_kg, unit_price, total_price,
+         buyer_maintenance_fee, farmer_maintenance_fee
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        listingId,
+        req.user.id,
+        listing.farmer_id,
+        qty,
+        listing.price_per_kg,
+        total,
+        buyerFee,
+        farmerFee
+      ]
     );
 
     await conn.execute(
@@ -64,13 +87,15 @@ router.post('/', authenticate, allowRoles('buyer'), async (req, res, next) => {
     res.status(201).json({
       order_id: result.insertId,
       total_price: total,
+      buyer_maintenance_fee: buyerFee,
+      farmer_maintenance_fee: farmerFee,
       message: 'Order placed.'
     });
   } catch (error) {
-    await conn.rollback();
+    if (conn) await conn.rollback();
     next(error);
   } finally {
-    conn.release();
+    if (conn) conn.release();
   }
 });
 
@@ -82,7 +107,9 @@ router.get('/mine', authenticate, async (req, res, next) => {
       return res.status(403).json({ message: 'Access denied.' });
     }
 
-    const column = req.user.role === 'farmer' ? 'o.farmer_id' : 'o.buyer_id';
+    const column = req.user.role === 'farmer'
+      ? 'o.farmer_id'
+      : 'o.buyer_id';
 
     const [rows] = await pool.execute(
       `SELECT
@@ -106,22 +133,212 @@ router.get('/mine', authenticate, async (req, res, next) => {
 });
 
 
+// Buyer: Report Direct Payment to Farmer
+router.post(
+  '/:id/report-payment',
+  authenticate,
+  allowRoles('buyer'),
+  async (req, res, next) => {
+    let conn;
+
+    try {
+      const orderId = Number(req.params.id);
+
+      if (!Number.isInteger(orderId) || orderId <= 0) {
+        return res.status(400).json({ message: 'Invalid order ID.' });
+      }
+
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+
+      const [rows] = await conn.execute(
+        'SELECT * FROM orders WHERE id=? FOR UPDATE',
+        [orderId]
+      );
+
+      if (!rows.length) {
+        await conn.rollback();
+        return res.status(404).json({ message: 'Order not found.' });
+      }
+
+      const order = rows[0];
+
+      if (Number(order.buyer_id) !== Number(req.user.id)) {
+        await conn.rollback();
+        return res.status(403).json({
+          message: 'You can only report payment for your own orders.'
+        });
+      }
+
+      if (!['pending', 'accepted'].includes(order.status)) {
+        await conn.rollback();
+        return res.status(400).json({
+          message: 'Payment cannot be reported for this order.'
+        });
+      }
+
+      if (order.buyer_payment_reported_at) {
+        await conn.rollback();
+        return res.status(400).json({
+          message: 'Payment has already been reported.'
+        });
+      }
+
+      const [history] = await conn.execute(
+        `INSERT INTO payment_history
+         (order_id, payment_type, payer_user_id, amount, status, receipt_note)
+         VALUES (?, 'buyer_order_payment', ?, ?, 'submitted', ?)`,
+        [
+          orderId,
+          req.user.id,
+          order.total_price,
+          String(req.body.note || '').trim().slice(0, 1000) || null
+        ]
+      );
+
+      await conn.execute(
+        `UPDATE orders
+         SET buyer_payment_reported_at=CURRENT_TIMESTAMP
+         WHERE id=?`,
+        [orderId]
+      );
+
+      await conn.commit();
+
+      res.json({
+        message: 'Payment report submitted. Waiting for farmer confirmation.',
+        payment_history_id: history.insertId
+      });
+    } catch (error) {
+      if (conn) await conn.rollback();
+      next(error);
+    } finally {
+      if (conn) conn.release();
+    }
+  }
+);
+
+
+// Farmer: Confirm Buyer Payment Received
+router.post(
+  '/:id/confirm-buyer-payment',
+  authenticate,
+  allowRoles('farmer'),
+  async (req, res, next) => {
+    let conn;
+
+    try {
+      const orderId = Number(req.params.id);
+
+      if (!Number.isInteger(orderId) || orderId <= 0) {
+        return res.status(400).json({ message: 'Invalid order ID.' });
+      }
+
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+
+      const [rows] = await conn.execute(
+        'SELECT * FROM orders WHERE id=? AND farmer_id=? FOR UPDATE',
+        [orderId, req.user.id]
+      );
+
+      if (!rows.length) {
+        await conn.rollback();
+        return res.status(404).json({ message: 'Order not found.' });
+      }
+
+      const order = rows[0];
+
+      if (Number(order.buyer_paid_farmer) === 1) {
+        await conn.rollback();
+        return res.json({
+          message: 'Buyer payment already confirmed.'
+        });
+      }
+
+      if (!order.buyer_payment_reported_at) {
+        await conn.rollback();
+        return res.status(400).json({
+          message: 'Buyer has not reported the payment yet.'
+        });
+      }
+
+      if (order.status === 'cancelled') {
+        await conn.rollback();
+        return res.status(400).json({
+          message: 'Cancelled orders cannot be payment-confirmed.'
+        });
+      }
+
+      const [history] = await conn.execute(
+        `SELECT id FROM payment_history
+         WHERE order_id=?
+           AND payment_type='buyer_order_payment'
+           AND status='submitted'
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [orderId]
+      );
+
+      if (!history.length) {
+        await conn.rollback();
+        return res.status(400).json({
+          message: 'Payment report history not found.'
+        });
+      }
+
+      await conn.execute(
+        `UPDATE payment_history
+         SET status='confirmed', confirmed_at=CURRENT_TIMESTAMP
+         WHERE id=?`,
+        [history[0].id]
+      );
+
+      await conn.execute(
+        `UPDATE orders
+         SET buyer_paid_farmer=1,
+             farmer_received_at=CURRENT_TIMESTAMP
+         WHERE id=?`,
+        [orderId]
+      );
+
+      await conn.commit();
+
+      res.json({
+        message: 'Buyer payment receipt confirmed successfully.'
+      });
+    } catch (error) {
+      if (conn) await conn.rollback();
+      next(error);
+    } finally {
+      if (conn) conn.release();
+    }
+  }
+);
+
+
 // Buyer or Admin: Cancel Order
 router.patch('/:id/cancel', authenticate, async (req, res, next) => {
-  const conn = await pool.getConnection();
+  let conn;
 
   try {
     const orderId = Number(req.params.id);
-    const reason = String(req.body.reason || 'No reason provided').trim().slice(0, 255);
+    const reason = String(
+      req.body.reason || 'No reason provided'
+    ).trim().slice(0, 255);
 
-    if (!orderId) {
+    if (!Number.isInteger(orderId) || orderId <= 0) {
       return res.status(400).json({ message: 'Invalid order ID.' });
     }
 
     if (!['buyer', 'admin'].includes(req.user.role)) {
-      return res.status(403).json({ message: 'Only buyers and admins can cancel orders.' });
+      return res.status(403).json({
+        message: 'Only buyers and admins can cancel orders.'
+      });
     }
 
+    conn = await pool.getConnection();
     await conn.beginTransaction();
 
     const [rows] = await conn.execute(
@@ -139,31 +356,39 @@ router.patch('/:id/cancel', authenticate, async (req, res, next) => {
 
     if (!isAdmin && Number(order.buyer_id) !== Number(req.user.id)) {
       await conn.rollback();
-      return res.status(403).json({ message: 'You can only cancel your own orders.' });
+      return res.status(403).json({
+        message: 'You can only cancel your own orders.'
+      });
     }
 
     if (order.status === 'cancelled') {
       await conn.rollback();
-      return res.status(400).json({ message: 'This order is already cancelled.' });
+      return res.status(400).json({
+        message: 'This order is already cancelled.'
+      });
     }
 
-    // Buyer cancellation rules
     if (!isAdmin) {
-      const createdAt = new Date(order.created_at).getTime();
-      const now = Date.now();
-      const elapsed = now - createdAt;
+      const [timeRows] = await conn.execute(
+        `SELECT TIMESTAMPDIFF(SECOND, created_at, CURRENT_TIMESTAMP) AS elapsed
+         FROM orders WHERE id=?`,
+        [orderId]
+      );
 
-      if (elapsed > 2 * 60 * 60 * 1000) {
+      if (Number(timeRows[0].elapsed) > 7200) {
         await conn.rollback();
         return res.status(400).json({
           message: 'The 2-hour cancellation period has expired.'
         });
       }
 
-      if (Number(order.buyer_paid_farmer) === 1) {
+      if (
+        order.buyer_payment_reported_at ||
+        Number(order.buyer_paid_farmer) === 1
+      ) {
         await conn.rollback();
         return res.status(400).json({
-          message: 'You cannot cancel an order after payment has been confirmed by the farmer.'
+          message: 'You cannot cancel after reporting payment to the farmer.'
         });
       }
 
@@ -175,10 +400,9 @@ router.patch('/:id/cancel', authenticate, async (req, res, next) => {
       }
     }
 
-    // Restore stock only if payment has not been confirmed
-    // and the order has not already been completed or rejected.
     if (
       Number(order.buyer_paid_farmer) === 0 &&
+      !order.buyer_payment_reported_at &&
       ['pending', 'accepted'].includes(order.status)
     ) {
       const [listingRows] = await conn.execute(
@@ -215,10 +439,10 @@ router.patch('/:id/cancel', authenticate, async (req, res, next) => {
       cancelled_by: req.user.role
     });
   } catch (error) {
-    await conn.rollback();
+    if (conn) await conn.rollback();
     next(error);
   } finally {
-    conn.release();
+    if (conn) conn.release();
   }
 });
 
