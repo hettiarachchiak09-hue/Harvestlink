@@ -2,8 +2,15 @@
 import { Router } from 'express';
 import pool from '../db.js';
 import { authenticate, allowRoles } from '../middleware/auth.js';
+import { logActivity } from '../utils/activityLogger.js';
 
 const router = Router();
+
+const adminLog = (req) => ({
+  actorUserId: req.user.id,
+  actorName: req.user.name || req.user.email || `Admin ${req.user.id}`,
+  actorRole: req.user.role
+});
 
 // Admin Summary
 router.get('/summary', authenticate, allowRoles('admin'), async (_req, res, next) => {
@@ -115,6 +122,42 @@ router.get('/payments', authenticate, allowRoles('admin'), async (_req, res, nex
 });
 
 
+// Admin: View Activity Logs
+router.get('/activity-logs', authenticate, allowRoles('admin'), async (req, res, next) => {
+  try {
+    const limit = Math.min(
+      Math.max(Number(req.query.limit) || 100, 1),
+      200
+    );
+
+    const [logs] = await pool.execute(
+      `SELECT
+         id,
+         actor_user_id,
+         actor_name,
+         actor_role,
+         action,
+         description,
+         order_id,
+         listing_id,
+         metadata,
+         created_at
+       FROM activity_logs
+       ORDER BY created_at DESC, id DESC
+       LIMIT ?`,
+      [limit]
+    );
+
+    res.json({
+      logs,
+      total: logs.length
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+
 // Admin: Verify Maintenance Fee Payment
 router.patch(
   '/orders/:id/maintenance/:party',
@@ -202,6 +245,19 @@ router.patch(
 
       await conn.commit();
 
+      await logActivity({
+        ...adminLog(req),
+        action: 'MAINTENANCE_FEE_VERIFIED',
+        description: `Admin verified ${party} maintenance fee of Rs. ${amount} for order #${orderId}.`,
+        orderId,
+        listingId: order.listing_id,
+        metadata: {
+          party,
+          amount,
+          payment_history_id: history.insertId
+        }
+      });
+
       res.json({
         message: `${party} maintenance fee verified and marked as paid.`,
         payment_history_id: history.insertId,
@@ -234,7 +290,7 @@ router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, 
     transactionStarted = true;
 
     const [found] = await connection.query(
-      'SELECT id, role FROM users WHERE id = ?',
+      'SELECT id, name, email, role FROM users WHERE id = ?',
       [userId]
     );
 
@@ -251,6 +307,8 @@ router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, 
         message: 'Admin accounts cannot be deleted here.'
       });
     }
+
+    const deletedUser = found[0];
 
     await connection.query(
       `DELETE FROM payment_history
@@ -282,6 +340,18 @@ router.delete('/users/:id', authenticate, allowRoles('admin'), async (req, res, 
 
     await connection.commit();
     transactionStarted = false;
+
+    await logActivity({
+      ...adminLog(req),
+      action: 'USER_DELETED',
+      description: `Admin deleted ${deletedUser.role} account: ${deletedUser.name} (${deletedUser.email}), User ID: ${userId}.`,
+      metadata: {
+        deleted_user_id: userId,
+        deleted_user_name: deletedUser.name,
+        deleted_user_email: deletedUser.email,
+        deleted_user_role: deletedUser.role
+      }
+    });
 
     res.json({
       message: 'User account and related listings and orders deleted successfully.'
